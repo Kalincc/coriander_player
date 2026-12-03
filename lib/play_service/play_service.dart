@@ -70,7 +70,8 @@ class PlayService {
     ApplicationShutdown.production().markUserStateLoaded();
   }
 
-  Future<void> reconcilePlaybackData(Iterable<Audio> library) async {
+  Future<void> reconcilePlaybackData(Iterable<Audio> library,
+      {bool removeMissing = true}) async {
     final snapshot = List<Audio>.from(library);
     if (_loadedPlaybackHistoryService == null) {
       await initializePlaybackData(snapshot);
@@ -78,10 +79,11 @@ class PlayService {
     final history = _loadedPlaybackHistoryService;
     if (history != null) {
       await PlaybackDataReconciler(
-        reconcileHistory: history.reconcileLibrary,
+        reconcileHistory: (library) =>
+            history.reconcileLibrary(library, removeMissing: removeMissing),
       ).reconcile(snapshot);
     }
-    await reconcilePlaylistAudios(snapshot);
+    await reconcilePlaylistAudios(snapshot, removeMissing: removeMissing);
     playbackService.reconcileLibrary(AudioLibrary.instance);
   }
 

@@ -8,6 +8,7 @@ import 'package:coriander_player/library/audio_path_key.dart';
 import 'package:coriander_player/library/artwork_cache.dart';
 import 'package:coriander_player/src/rust/api/tag_reader.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 
 final _artworkCache = ArtworkCache(load: (path, width, height) async {
   final picture =
@@ -41,6 +42,8 @@ class AudioLibrary {
   Map<String, Artist> artistCollection = {};
 
   Map<String, String> artistAliases = {};
+  final Map<String, String> _artistLabels = {};
+  final _artistSearchNames = <String, Set<String>>{};
 
   Map<String, Album> albumCollection = {};
   final Map<String, Audio> _audiosByPath = {};
@@ -93,15 +96,23 @@ class AudioLibrary {
   }
 
   Artist? artistForName(String rawName) {
-    final canonicalName =
-        artistAliases[rawName] ?? normalizeArtistName(rawName.trim());
+    final canonicalName = artistAliases[rawName] ??
+        _artistLabels[artistNameKey(normalizeArtistName(rawName))];
     return artistCollection[canonicalName];
   }
 
-  List<Artist> artistsForAudio(Audio audio) => _canonicalArtistNames(audio)
-      .map((canonicalName) => artistCollection[canonicalName])
+  List<Artist> artistsForAudio(Audio audio) => audio.splitedArtists
+      .map(artistForName)
       .whereType<Artist>()
+      .toSet()
       .toList(growable: false);
+
+  bool artistMatchesQuery(Artist artist, String query) {
+    final key = artistNameKey(query);
+    return artistNameKey(artist.name).contains(key) ||
+        (_artistSearchNames[artist.name]?.any((alias) => alias.contains(key)) ??
+            false);
+  }
 
   /// must call [initFromIndex]
   static AudioLibrary get instance {
@@ -136,15 +147,25 @@ class AudioLibrary {
             '${(await getAppDataDir()).path}${Platform.pathSeparator}index.json');
     final path = file.path;
     final splitPattern = AppSettings.instance.artistSplitPattern;
-    final loaded = await Isolate.run(() => _readIndex(path, splitPattern));
+    final aliases = Map.of(artistNameOverrides);
+    final onlineAliases = Map.of(artistOnlineAliases);
+    final loaded = await Isolate.run(
+        () => _readIndex(path, splitPattern, aliases, onlineAliases));
     if (beforePublish != null) await beforePublish();
+    if (!mapEquals(aliases, artistNameOverrides) ||
+        !mapEquals(onlineAliases, artistOnlineAliases)) {
+      loaded.rebuildCollections();
+    }
     _artworkCache.clear();
     _instance = loaded;
     revision.value++;
   }
 
   // Build a complete snapshot without touching UI state or native bindings.
-  static AudioLibrary _readIndex(String path, String splitPattern) {
+  static AudioLibrary _readIndex(String path, String splitPattern,
+      Map<String, String> aliases, Map<String, String> onlineAliases) {
+    artistNameOverrides = aliases;
+    artistOnlineAliases = onlineAliases;
     final decoded = json.decode(File(path).readAsStringSync());
     final artistSeparator = RegExp(splitPattern);
     if (decoded is! Map) {
@@ -198,6 +219,8 @@ class AudioLibrary {
     artistCollection.clear();
     albumCollection.clear();
     artistAliases.clear();
+    _artistLabels.clear();
+    _artistSearchNames.clear();
     _audiosByPath.clear();
 
     for (var f in folders) {
@@ -208,30 +231,59 @@ class AudioLibrary {
       _audiosByPath[audioPathKey(audio.path)] = audio;
       final performers = <String>{};
       for (String rawName in audio.splitedArtists) {
-        final canonicalName = normalizeArtistName(rawName.trim());
+        final normalized = normalizeArtistName(rawName);
+        final canonicalName = _artistLabels.putIfAbsent(
+            artistNameKey(normalized), () => normalized);
         artistAliases[rawName] = canonicalName;
         performers.add(canonicalName);
       }
 
-      final albumArtists = audio._albumArtistNames(separator);
+      final albumArtists = audio
+          ._albumArtistNames(separator)
+          .map((name) =>
+              _artistLabels.putIfAbsent(artistNameKey(name), () => name))
+          .toList();
       final albumKey = audio._albumKey(albumArtists);
       final album = albumCollection.putIfAbsent(
         albumKey,
         () => Album(
           name: audio.album,
           id: albumKey,
-          albumArtist: audio.effectiveAlbumArtist,
+          albumArtist:
+              normalizedArtistField(audio.effectiveAlbumArtist, separator),
           albumArtistNames: albumArtists.toSet(),
         ),
       )..works.add(audio);
-      for (final name in {...performers, ...albumArtists}) {
-        final artist =
-            artistCollection.putIfAbsent(name, () => Artist(name: name));
+      final relationships = {
+        for (final name in {...performers, ...albumArtists})
+          _artistLabels.putIfAbsent(artistNameKey(name), () => name),
+      };
+      for (final displayName in relationships) {
+        final artist = artistCollection.putIfAbsent(
+            displayName, () => Artist(name: displayName));
         artist.works.add(audio);
         artist.albumsMap[albumKey] = album;
-        if (performers.contains(name)) {
-          album.artistsMap[name] = artist;
+        if (performers
+            .any((name) => artistNameKey(name) == artistNameKey(displayName))) {
+          album.artistsMap[displayName] = artist;
         }
+      }
+    }
+    for (final entry in artistAliases.entries) {
+      _artistSearchNames
+          .putIfAbsent(entry.value, () => {})
+          .add(artistNameKey(entry.key));
+    }
+    for (final alias in {
+      ...artistOnlineAliases,
+      ...commonArtistAliases,
+      ...artistNameOverrides
+    }.keys) {
+      final artist = artistForName(alias);
+      if (artist != null) {
+        _artistSearchNames
+            .putIfAbsent(artist.name, () => {})
+            .add(artistNameKey(alias));
       }
     }
   }
@@ -239,7 +291,8 @@ class AudioLibrary {
   void rebuildCollections() {
     _buildCollections();
     if (identical(this, _instance)) {
-      _artworkCache.clear();
+      // Alias/tag-only edits keep artwork bytes. A real index reload still
+      // clears covers (including cached misses with unchanged timestamps).
       revision.value++;
     }
   }
@@ -320,7 +373,11 @@ class Audio {
 
   String get albumKey => _albumKey(albumArtistNames);
 
-  String _albumKey(List<String> artists) => jsonEncode([album.trim(), artists]);
+  String _albumKey(List<String> artists) => jsonEncode(
+      [album.trim(), artists.map(artistNameKey).toSet().toList()..sort()]);
+
+  String get displayArtist => normalizedArtistField(
+      artist, RegExp(AppSettings.instance.artistSplitPattern));
 
   String trackLabel({bool includeDisc = false}) {
     final number = track > 0 ? track.toString().padLeft(2, '0') : '--';

@@ -84,6 +84,7 @@ ListeningReport buildListeningReport(
   final artists = <String, _RankTotal>{};
   final albums = <String, _RankTotal>{};
   final albumKeys = <(String, String), String>{};
+  final artistLabels = <String, String>{};
   var totalListened = Duration.zero;
   var qualifiedPlayCount = 0;
 
@@ -106,7 +107,9 @@ ListeningReport buildListeningReport(
     final audio = metadata[song.key];
     if (audio == null) continue;
     if (audio.artist.trim().isNotEmpty) {
-      _add(artists, audio.artist, audio.artist, song.listened,
+      final artist =
+          artistLabels.putIfAbsent(audio.artist, () => audio.displayArtist);
+      _add(artists, artist.toLowerCase(), artist, song.listened,
           count: song.playCount);
     }
     if (audio.album.trim().isNotEmpty) {
@@ -141,22 +144,37 @@ void _add(
 }
 
 List<ListeningRank> _topTen(Iterable<_RankTotal> totals) {
-  final ranks = totals.toList()
-    ..sort((a, b) {
-      final byDuration = b.listened.compareTo(a.listened);
-      if (byDuration != 0) return byDuration;
-      final byPlays = b.playCount.compareTo(a.playCount);
-      if (byPlays != 0) return byPlays;
-      final byName = a.name.compareTo(b.name);
-      if (byName != 0) return byName;
-      return a.key.compareTo(b.key);
-    });
-  return List.unmodifiable(ranks.take(10).map((total) => ListeningRank(
+  final ranks = <_RankTotal>[];
+  for (final total in totals) {
+    if (ranks.length == 10 && _compareRanks(total, ranks.last) >= 0) continue;
+    var low = 0;
+    var high = ranks.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (_compareRanks(total, ranks[mid]) < 0) {
+        high = mid;
+      } else {
+        low = mid + 1;
+      }
+    }
+    ranks.insert(low, total);
+    if (ranks.length > 10) ranks.removeLast();
+  }
+  return List.unmodifiable(ranks.map((total) => ListeningRank(
         key: total.key,
         name: total.name,
         playCount: total.playCount,
         listened: total.listened,
       )));
+}
+
+int _compareRanks(_RankTotal a, _RankTotal b) {
+  final byDuration = b.listened.compareTo(a.listened);
+  if (byDuration != 0) return byDuration;
+  final byPlays = b.playCount.compareTo(a.playCount);
+  if (byPlays != 0) return byPlays;
+  final byName = a.name.compareTo(b.name);
+  return byName != 0 ? byName : a.key.compareTo(b.key);
 }
 
 class _RankTotal {

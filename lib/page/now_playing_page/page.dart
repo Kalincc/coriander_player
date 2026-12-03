@@ -52,6 +52,7 @@ class NowPlayingPage extends StatefulWidget {
 
 class _NowPlayingPageState extends State<NowPlayingPage> {
   final playbackService = PlayService.instance.playbackService;
+  final _spectrumCover = SpectrumCoverGeometry();
   ImageProvider<Object>? nowPlayingCover;
 
   void updateCover() {
@@ -74,6 +75,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
   @override
   void dispose() {
     playbackService.removeListener(updateCover);
+    _spectrumCover.dispose();
     super.dispose();
   }
 
@@ -108,54 +110,59 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
         ),
       ),
       backgroundColor: scheme.secondaryContainer,
-      body: Stack(
-        fit: StackFit.expand,
-        alignment: AlignmentDirectional.center,
-        children: [
-          NowPlayingSpectrum(
-            options: spectrum,
-            exclusive: playbackService.wasapiExclusive,
-            positions: playbackService.positionStream,
-            playerStates: playbackService.playerStateStream,
-            readSpectrum: playbackService.readSharedSpectrum,
-            fallback: nowPlayingCover == null
-                ? const SizedBox.shrink()
-                : Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image(
-                        image: nowPlayingCover!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                      ),
-                      ColoredBox(
-                        color: brightness == Brightness.dark
-                            ? Colors.black45
-                            : Colors.white54,
-                      ),
-                      BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 250, sigmaY: 250),
-                        child: const ColoredBox(color: Colors.transparent),
-                      ),
-                    ],
-                  ),
-          ),
-          ChangeNotifierProvider.value(
-            value: playbackService,
-            builder: (context, _) {
-              return ResponsiveBuilder2(builder: (context, screenType) {
-                switch (screenType) {
-                  case ScreenType.small:
-                    return const _NowPlayingPage_Small();
-                  case ScreenType.medium:
-                  case ScreenType.large:
-                    return const _NowPlayingPage_Large();
-                }
-              });
-            },
-          ),
-        ],
-      ),
+      body: LayoutBuilder(builder: (context, _) {
+        _spectrumCover.scheduleMeasure();
+        return Stack(
+          key: _spectrumCover.canvasKey,
+          fit: StackFit.expand,
+          alignment: AlignmentDirectional.center,
+          children: [
+            NowPlayingSpectrum(
+              cover: _spectrumCover,
+              options: spectrum,
+              exclusive: playbackService.wasapiExclusive,
+              positions: playbackService.positionStream,
+              playerStates: playbackService.playerStateStream,
+              readSpectrum: playbackService.readSharedSpectrum,
+              fallback: nowPlayingCover == null
+                  ? const SizedBox.shrink()
+                  : Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image(
+                          image: nowPlayingCover!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        ),
+                        ColoredBox(
+                          color: brightness == Brightness.dark
+                              ? Colors.black45
+                              : Colors.white54,
+                        ),
+                        BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 250, sigmaY: 250),
+                          child: const ColoredBox(color: Colors.transparent),
+                        ),
+                      ],
+                    ),
+            ),
+            ChangeNotifierProvider.value(
+              value: playbackService,
+              builder: (context, _) {
+                return ResponsiveBuilder2(builder: (context, screenType) {
+                  switch (screenType) {
+                    case ScreenType.small:
+                      return _NowPlayingPage_Small(cover: _spectrumCover);
+                    case ScreenType.medium:
+                    case ScreenType.large:
+                      return _NowPlayingPage_Large(cover: _spectrumCover);
+                  }
+                });
+              },
+            ),
+          ],
+        );
+      }),
     );
   }
 }
@@ -618,7 +625,8 @@ class _NowPlayingSliderState extends State<_NowPlayingSlider> {
 
 /// title, artist, album, cover
 class _NowPlayingInfo extends StatefulWidget {
-  const _NowPlayingInfo();
+  const _NowPlayingInfo({required this.cover});
+  final SpectrumCoverGeometry cover;
 
   @override
   State<_NowPlayingInfo> createState() => __NowPlayingInfoState();
@@ -681,7 +689,7 @@ class __NowPlayingInfoState extends State<_NowPlayingInfo> {
             Text(
               nowPlaying == null
                   ? "Enjoy Music"
-                  : "${nowPlaying.artist} - ${nowPlaying.album}",
+                  : "${nowPlaying.displayArtist} - ${nowPlaying.album}",
               maxLines: 1,
               style: TextStyle(color: scheme.onSecondaryContainer),
             ),
@@ -697,18 +705,21 @@ class __NowPlayingInfoState extends State<_NowPlayingInfo> {
                               switch (snapshot.connectionState) {
                             ConnectionState.done => snapshot.data == null
                                 ? placeholder
-                                : FittedBox(
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(8.0),
-                                      child: Image(
-                                        image: snapshot.data!,
-                                        width: 400.0,
-                                        height: 400.0,
-                                        errorBuilder: (_, __, ___) =>
-                                            placeholder,
+                                : SpectrumCoverAnchor(
+                                    geometry: widget.cover,
+                                    child: FittedBox(
+                                      child: ClipRRect(
+                                        borderRadius:
+                                            BorderRadius.circular(8.0),
+                                        child: Image(
+                                          image: snapshot.data!,
+                                          width: 400.0,
+                                          height: 400.0,
+                                          errorBuilder: (_, __, ___) =>
+                                              placeholder,
+                                        ),
                                       ),
-                                    ),
-                                  ),
+                                    )),
                             _ => loadingWidget,
                           },
                         ),

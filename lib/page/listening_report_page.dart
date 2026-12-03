@@ -409,14 +409,17 @@ class _ReportMetadata {
     final artistsByName = <String, Artist>{};
     final albumsByName = <String, Album>{};
     final albumKeys = <(String, String), String>{};
+    final artistLabels = <String, String>{};
 
     for (final audio in audios) {
       audiosByPath[audio.path] = audio;
+      final displayArtist =
+          artistLabels.putIfAbsent(audio.artist, () => audio.displayArtist);
       final artist = audio.artist.trim().isEmpty
           ? null
           : artistsByName.putIfAbsent(
-              audio.artist,
-              () => Artist(name: audio.artist),
+              displayArtist.toLowerCase(),
+              () => Artist(name: displayArtist),
             );
       final albumKey = audio.album.trim().isEmpty
           ? null
@@ -429,7 +432,7 @@ class _ReportMetadata {
               () => Album(
                   name: audio.album,
                   id: albumKey,
-                  albumArtist: audio.effectiveAlbumArtist),
+                  albumArtist: audio.albumArtistNames.join('/')),
             );
       artist?.works.add(audio);
       album?.works.add(audio);

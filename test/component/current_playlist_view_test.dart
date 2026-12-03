@@ -58,6 +58,16 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(body: CurrentPlaylistView(playbackService: playback))));
     await tester.pumpAndSettle();
+    tester
+        .widget<ReorderableListView>(find.byType(ReorderableListView))
+        .onReorder(2, 0);
+    await tester.pumpAndSettle();
+    expect(playback.playlist.value, [songs[2], songs[0], songs[1]]);
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.tap(find.byTooltip('撤销队列操作'));
+    await tester.pumpAndSettle();
+    expect(playback.playlist.value, songs);
+
     expect(
         tester
             .widget<IconButton>(find.byKey(const ValueKey('remove-queue-1')))
@@ -68,11 +78,7 @@ void main() {
     expect(playback.playlist.value, [songs[1], songs[2]]);
     await tester.tap(find.byTooltip('撤销队列操作'));
     await tester.pumpAndSettle();
-    tester
-        .widget<ReorderableListView>(find.byType(ReorderableListView))
-        .onReorder(2, 0);
-    await tester.pumpAndSettle();
-    expect(playback.playlist.value, [songs[2], songs[0], songs[1]]);
+    expect(playback.playlist.value, songs);
     await tester.tap(find.byTooltip('清空待播，保留当前歌曲'));
     await tester.pumpAndSettle();
     expect(playback.playlist.value, [songs[1]]);

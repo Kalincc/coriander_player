@@ -163,6 +163,21 @@ void main() {
     expect(report.artistRanks.first.name, 'Long Artist');
     expect(report.albumRanks.first.name, 'Long Album');
   });
+
+  test('top ten remains deterministic across a large equal-name tie', () {
+    final now = DateTime(2026, 8, 11);
+    final paths = [for (var i = 199; i >= 0; i--) 'path-$i'];
+    final metadata = {
+      for (final path in paths) path: makeAudio(path, 0)..title = 'Same title'
+    };
+    final report = buildListeningReport(
+        [for (final path in paths) event(path, now)],
+        ReportPeriod.currentMonth(now),
+        metadata);
+    final expected = List.of(paths)..sort();
+    expect(report.songCount, 200);
+    expect(report.songRanks.map((rank) => rank.key), expected.take(10));
+  });
 }
 
 class _TestRustLibApi implements RustLibApi {

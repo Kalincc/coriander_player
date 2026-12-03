@@ -10,6 +10,11 @@ typedef BuildIndexStream = Stream<IndexActionState> Function({
   required String indexPath,
 });
 
+// File/tag edits and full index publication may not overlap.
+final libraryScanBusy = ValueNotifier(false);
+final libraryEditBusy = ValueNotifier(false);
+final libraryTagEditingPaths = <String>{};
+
 enum LibraryUpdatePhase {
   idle,
   scanning,
@@ -166,6 +171,8 @@ class LibraryUpdateCoordinator extends ChangeNotifier {
   }
 
   Future<void> _runUpdate() async {
+    if (libraryEditBusy.value) throw StateError('请等待艺术家修改完成后再扫描');
+    libraryScanBusy.value = true;
     _cancelRequested = false;
     _stopPending = null;
     progress = const LibraryUpdateProgress(phase: LibraryUpdatePhase.scanning);
@@ -202,6 +209,8 @@ class LibraryUpdateCoordinator extends ChangeNotifier {
         await cleanUp?.call();
       } on FileSystemException catch (error) {
         debugPrint('[library scan cleanup] $error');
+      } finally {
+        libraryScanBusy.value = false;
       }
     }
   }

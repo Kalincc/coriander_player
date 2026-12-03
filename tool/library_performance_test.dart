@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:coriander_player/library/audio_library.dart';
+import 'package:coriander_player/library/artist_identity_service.dart';
 import 'package:coriander_player/library/listening_report.dart';
 import 'package:coriander_player/library/local_json_store.dart';
 import 'package:coriander_player/library/playback_history_models.dart';
@@ -63,6 +64,34 @@ void main() {
     await _measure('annual report', () {
       final report = buildListeningReport(history.events, period, metadata);
       expect(report.qualifiedPlayCount, history.events.length);
+    });
+    await _measure('recent 20 x100', () {
+      for (var i = 0; i < 100; i++) {
+        expect(history.recent20.length, 20);
+      }
+    });
+    final searchLibrary = AudioLibrary.forTesting([
+      for (var i = 0; i < 1000; i++)
+        Audio('Search $i', '艺术家 $i', 'Album $i', 1, 180, 320, 44100,
+            'D:/music/search-$i.flac', 0, 0, 'test'),
+    ]);
+    await _measure('artist search (1000 names)', () {
+      expect(
+          searchLibrary.artistCollection.values.where((artist) =>
+              searchLibrary.artistMatchesQuery(artist, 'no-such-alias')),
+          isEmpty);
+    });
+    await _measure('identity evidence collection', () async {
+      final identities = ArtistIdentityService(
+          store: store,
+          library: () => AudioLibrary.instance,
+          artistSeparator: () => RegExp('/'),
+          refresh: () async {});
+      try {
+        await identities.load();
+      } finally {
+        identities.dispose();
+      }
     });
   });
 }

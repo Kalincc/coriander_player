@@ -173,9 +173,7 @@ class _CurrentPlaylistViewState extends State<CurrentPlaylistView> {
                                 itemExtent: _rowHeight,
                                 itemCount: items.length,
                                 buildDefaultDragHandles: false,
-                                onReorder: (oldIndex, newIndex) => _edit(
-                                    _playback.moveQueueItem(oldIndex, newIndex),
-                                    '已调整队列顺序'),
+                                onReorder: _playback.moveQueueItem,
                                 itemBuilder: (context, index) => SizedBox(
                                     key:
                                         ValueKey(_playback.queueItemKey(index)),
@@ -189,7 +187,7 @@ class _CurrentPlaylistViewState extends State<CurrentPlaylistView> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis),
                                       subtitle: Text(
-                                          '${items[index].artist} - ${items[index].album}',
+                                          '${items[index].displayArtist} - ${items[index].album}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis),
                                       onTap: () =>

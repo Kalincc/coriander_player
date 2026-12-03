@@ -1,4 +1,7 @@
+import 'dart:collection';
+
 import 'package:coriander_player/library/audio_library.dart';
+import 'package:coriander_player/library/artist_name_normalizer.dart';
 import 'package:coriander_player/src/rust/api/system_theme.dart';
 import 'package:coriander_player/src/rust/frb_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +26,14 @@ Audio testAudio({
     );
 
 void main() {
+  setUp(() {
+    artistNameOverrides = {};
+    artistOnlineAliases = {};
+  });
+  tearDown(() {
+    artistNameOverrides = {};
+    artistOnlineAliases = {};
+  });
   setUpAll(() {
     RustLib.initMock(api: _TestRustLibApi());
   });
@@ -86,6 +97,54 @@ void main() {
     expect(library.artistCollection['张学友']!.albumsMap, hasLength(1));
     expect(library.albumCollection.values.single.artistsMap, hasLength(1));
   });
+
+  test(
+      'artist matching uses its per-artist index, not all raw aliases per result',
+      () {
+    final library = AudioLibrary.forTesting([
+      for (var i = 0; i < 1000; i++)
+        testAudio(artist: '艺术家 $i', album: 'Album', title: '$i'),
+    ]);
+    final aliases = _CountingAliases(library.artistAliases);
+    library.artistAliases = aliases;
+    expect(
+        library.artistCollection.values.where(
+            (artist) => library.artistMatchesQuery(artist, 'no-such-alias')),
+        isEmpty);
+    expect(aliases.enumerations, 0);
+  });
+
+  test('artist search index refreshes manual and online partial aliases', () {
+    final library = AudioLibrary.forTesting([
+      testAudio(artist: '张惠妹', album: 'Album'),
+    ]);
+    artistNameOverrides = {'amei': '张惠妹'};
+    artistOnlineAliases = {'a-mei': '张惠妹'};
+    library.rebuildCollections();
+    final artist = library.artistCollection.values.single;
+    expect(library.artistMatchesQuery(artist, 'ame'), isTrue);
+    expect(library.artistMatchesQuery(artist, 'a-m'), isTrue);
+    artistNameOverrides = {'amei': 'amei'};
+    library.rebuildCollections();
+    expect(
+        library.artistMatchesQuery(
+            library.artistCollection.values.single, 'ame'),
+        isFalse);
+    expect(
+        library.artistMatchesQuery(
+            library.artistCollection.values.single, 'a-m'),
+        isTrue);
+  });
+}
+
+class _CountingAliases extends MapView<String, String> {
+  _CountingAliases(super.map);
+  int enumerations = 0;
+  @override
+  Iterable<MapEntry<String, String>> get entries {
+    enumerations++;
+    return super.entries;
+  }
 }
 
 class _TestRustLibApi implements RustLibApi {

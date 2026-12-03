@@ -4,6 +4,7 @@ import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/app_settings.dart';
 import 'package:coriander_player/hotkeys_helper.dart';
 import 'package:coriander_player/library/playlist.dart' as playlist;
+import 'package:coriander_player/library/artist_identity_service.dart';
 import 'package:coriander_player/lyric/lyric_source.dart' as lyric;
 import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/runtime_diagnostic_log.dart';
@@ -31,8 +32,10 @@ class ApplicationShutdown with WindowListener {
     saveLyricSources: () => lyric.saveLyricSources(rethrowOnError: true),
     saveSettings: () => AppSettings.instance.saveSettings(rethrowOnError: true),
     savePreferences: () => AppPreference.instance.save(rethrowOnError: true),
-    preparePlaybackShutdown: () =>
-        PlayService.instance.playbackService.prepareForShutdown(),
+    preparePlaybackShutdown: () {
+      ArtistIdentityService.instance?.cancel();
+      return PlayService.instance.playbackService.prepareForShutdown();
+    },
     closePlayback: () => PlayService.instance.close(),
     unregisterHotkeys: HotkeysHelper.unregisterAll,
     recordDiagnostics: RuntimeDiagnosticLog.instance.record,

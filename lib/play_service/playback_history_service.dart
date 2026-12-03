@@ -17,6 +17,7 @@ class PlaybackHistoryService extends ChangeNotifier {
   final LocalJsonStore store;
   final DateTime Function() _now;
   final List<PlaybackHistoryEvent> _events = [];
+  List<PlaybackHistoryEvent>? _recent20;
   _PlaybackSession? _session;
   Future<void> _persistChain = Future.value();
   bool _loadFailed = false;
@@ -25,9 +26,11 @@ class PlaybackHistoryService extends ChangeNotifier {
       UnmodifiableListView<PlaybackHistoryEvent>(_events);
 
   List<PlaybackHistoryEvent> get recent20 {
+    final cached = _recent20;
+    if (cached != null) return cached;
     final recent = List<PlaybackHistoryEvent>.from(_events)
       ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
-    return List.unmodifiable(recent.take(20));
+    return _recent20 = List.unmodifiable(recent.take(20));
   }
 
   Future<void> load() async {
@@ -58,6 +61,7 @@ class PlaybackHistoryService extends ChangeNotifier {
     _events
       ..clear()
       ..addAll(retained);
+    _recent20 = null;
     notifyListeners();
 
     if (retained.length != loaded.length) {
@@ -98,6 +102,7 @@ class PlaybackHistoryService extends ChangeNotifier {
       _events
         ..clear()
         ..addAll(retained);
+      _recent20 = null;
     }
     if (sessionChanged) {
       _session = null;
@@ -154,6 +159,7 @@ class PlaybackHistoryService extends ChangeNotifier {
     );
     final cutoff = _oneYearBefore(_now());
     _events.removeWhere((event) => event.startedAt.isBefore(cutoff));
+    _recent20 = null;
     notifyListeners();
     await _persist();
   }

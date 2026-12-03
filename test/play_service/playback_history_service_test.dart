@@ -126,6 +126,36 @@ void main() {
     expect(history.events.single.listened, const Duration(seconds: 30));
   });
 
+  test(
+      'recent history reuses an immutable snapshot and invalidates on every edit',
+      () async {
+    final empty = history.recent20;
+    expect(history.recent20, same(empty));
+    final first = makeAudio('D:/music/first.flac');
+    final second = makeAudio('D:/music/second.flac');
+    history.startSession(first,
+        startedAt: now.subtract(const Duration(minutes: 1)));
+    history.recordPosition(const Duration(seconds: 30));
+    await history.endSession();
+    final one = history.recent20;
+    expect(history.recent20, same(one));
+    expect(one, isNot(same(empty)));
+    expect(() => one.clear(), throwsUnsupportedError);
+    history.startSession(second);
+    history.recordPosition(const Duration(seconds: 30));
+    await history.endSession();
+    final two = history.recent20;
+    expect(two.first.path, second.path);
+    expect(two, isNot(same(one)));
+    await history.reconcileLibrary([first]);
+    final reconciled = history.recent20;
+    expect(reconciled.single.path, first.path);
+    expect(reconciled, isNot(same(two)));
+    await history.load();
+    expect(history.recent20, isNot(same(reconciled)));
+    expect(history.recent20.single.path, first.path);
+  });
+
   test('does not count a seek jump as listened time', () async {
     final audio = makeAudio('D:/music/seeked.flac');
 

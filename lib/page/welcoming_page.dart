@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:coriander_player/app_settings.dart';
 import 'package:coriander_player/component/build_index_state_view.dart';
 import 'package:coriander_player/library/audio_library.dart';
+import 'package:coriander_player/library/artist_identity_service.dart';
 import 'package:coriander_player/library/lyric_search_index.dart';
 import 'package:coriander_player/library/playlist.dart';
 import 'package:coriander_player/lyric/lyric_source.dart';
@@ -114,6 +115,7 @@ class _FolderSelectorViewState extends State<FolderSelectorView> {
                       await PlayService.instance.initializePlaybackData(
                         AudioLibrary.instance.audioCollection,
                       );
+                      ArtistIdentityService.instance?.listenToLibrary();
                       if (context.mounted) {
                         context.go(app_paths.AUDIOS_PAGE);
                       }

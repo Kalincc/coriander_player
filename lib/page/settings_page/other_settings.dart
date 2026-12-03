@@ -7,6 +7,8 @@ import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/library/library_update_coordinator.dart';
 import 'package:coriander_player/library/lyric_search_index.dart';
 import 'package:coriander_player/page/settings_page/artist_separator_editor.dart';
+import 'package:coriander_player/page/settings_page/artist_alias_editor.dart';
+import 'package:coriander_player/page/settings_page/artist_identity_editor.dart';
 import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/src/rust/api/tag_reader.dart';
 import 'package:coriander_player/utils.dart';
@@ -52,12 +54,13 @@ class _DefaultLyricSourceControlState extends State<DefaultLyricSourceControl> {
 final _libraryScan = ValueNotifier<LibraryUpdateCoordinator?>(null);
 
 Widget _watchScan(Widget Function(LibraryUpdateCoordinator?) builder) =>
-    ValueListenableBuilder<LibraryUpdateCoordinator?>(
-      valueListenable: _libraryScan,
-      builder: (context, task, _) => task == null
+    ListenableBuilder(
+      listenable: Listenable.merge([_libraryScan, libraryEditBusy]),
+      builder: (context, _) => _libraryScan.value == null
           ? builder(null)
           : ListenableBuilder(
-              listenable: task, builder: (_, __) => builder(task)),
+              listenable: _libraryScan.value!,
+              builder: (_, __) => builder(_libraryScan.value)),
     );
 
 class LibrarySettings extends StatelessWidget {
@@ -65,7 +68,7 @@ class LibrarySettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _watchScan((task) {
-        final busy = task?.progress.isUpdating == true;
+        final busy = task?.progress.isUpdating == true || libraryEditBusy.value;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -74,15 +77,21 @@ class LibrarySettings extends StatelessWidget {
               action: FilledButton.icon(
                 icon: const Icon(Symbols.folder),
                 label: Text(busy ? '查看扫描进度' : '文件夹管理'),
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  barrierDismissible: false,
-                  builder: (_) => const AudioLibraryEditorDialog(),
-                ),
+                onPressed: libraryEditBusy.value
+                    ? null
+                    : () => showDialog<void>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => const AudioLibraryEditorDialog(),
+                        ),
               ),
             ),
             const SizedBox(height: 12),
             ArtistSeparatorEditor(enabled: !busy),
+            const SizedBox(height: 12),
+            ArtistAliasEditor(enabled: !busy),
+            const SizedBox(height: 12),
+            const ArtistIdentityEditor(),
           ],
         );
       });
@@ -108,8 +117,9 @@ class _AudioLibraryEditorDialogState extends State<AudioLibraryEditorDialog> {
   late final _folders = _draftLibrary.scanRoots.toList();
 
   Future<void> _scanNow() async {
-    if (_folders.isEmpty || _libraryScan.value?.progress.isUpdating == true)
-      return;
+    if (_folders.isEmpty ||
+        _libraryScan.value?.progress.isUpdating == true ||
+        libraryEditBusy.value) return;
     final task = LibraryUpdateCoordinator.staged(
       indexDirectory: widget.applicationSupportDirectory ?? getAppDataDir(),
       folders: _folders,

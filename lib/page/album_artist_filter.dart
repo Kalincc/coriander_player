@@ -7,8 +7,19 @@ import 'package:material_symbols_icons/symbols.dart';
 
 List<String> filterArtistNames(Iterable<String> names, String query) {
   final normalized = normalizeArtistName(query.trim()).toLowerCase();
+  final key = artistNameKey(query);
+  final aliasTargets = {
+    for (final alias in {
+      ...artistOnlineAliases,
+      ...commonArtistAliases,
+      ...artistNameOverrides
+    }.keys)
+      if (alias.contains(key)) artistNameKey(normalizeArtistName(alias)),
+  };
   final result = names
-      .where((name) => name.toLowerCase().contains(normalized))
+      .where((name) =>
+          name.toLowerCase().contains(normalized) ||
+          aliasTargets.contains(artistNameKey(name)))
       .toList(growable: false);
   result.sort((a, b) => a.localeCompareTo(b));
   return result;
@@ -19,8 +30,16 @@ List<Album> albumsForArtist({
   required Map<String, Artist> artists,
   required String? artistName,
 }) {
-  final artist =
-      artistName == null ? null : artists[normalizeArtistName(artistName)];
+  final artist = artistName == null
+      ? null
+      : artists[artistName] ??
+          artists[normalizeArtistName(artistName)] ??
+          artists.entries
+              .where((entry) =>
+                  artistNameKey(normalizeArtistName(entry.key)) ==
+                  artistNameKey(normalizeArtistName(artistName)))
+              .firstOrNull
+              ?.value;
   return artist == null
       ? List<Album>.from(allAlbums)
       : List<Album>.from(artist.albumsMap.values);

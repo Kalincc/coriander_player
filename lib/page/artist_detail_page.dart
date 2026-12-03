@@ -6,6 +6,8 @@ import 'package:coriander_player/app_paths.dart' as app_paths;
 import 'package:coriander_player/page/uni_detail_page.dart';
 import 'package:coriander_player/page/uni_page.dart';
 import 'package:coriander_player/page/uni_page_components.dart';
+import 'package:coriander_player/page/settings_page/artist_alias_editor.dart';
+import 'package:coriander_player/library/library_update_coordinator.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -32,6 +34,17 @@ class ArtistDetailPage extends StatelessWidget {
       picShape: PicShape.oval,
       title: artist.name,
       subtitle: "${artist.works.length} 首作品",
+      extraActions: [
+        ListenableBuilder(
+          listenable: Listenable.merge([libraryScanBusy, libraryEditBusy]),
+          builder: (context, _) => IconButton(
+              tooltip: '合并艺术家与标签写回',
+              onPressed: libraryScanBusy.value || libraryEditBusy.value
+                  ? null
+                  : () => openArtistMerge(context, source: artist.name),
+              icon: const Icon(Symbols.merge)),
+        )
+      ],
       secondaryContent: secondaryContent,
       secondaryContentBuilder: (context, audio, i, multiSelectController) =>
           AudioTile(

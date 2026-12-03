@@ -2,6 +2,12 @@ import 'dart:io';
 
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/app_settings.dart';
+import 'package:coriander_player/library/artist_alias_store.dart';
+import 'package:coriander_player/library/artist_identity_service.dart';
+import 'package:coriander_player/library/audio_library.dart';
+import 'package:coriander_player/library/lyric_search_index.dart';
+import 'package:coriander_player/library/local_json_store.dart';
+import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/application_shutdown.dart';
 import 'package:coriander_player/entry.dart';
 import 'package:coriander_player/hotkeys_helper.dart';
@@ -65,12 +71,35 @@ Future<void> main() async {
   await migrateAppData();
 
   final supportPath = (await getAppDataDir()).path;
+  try {
+    await ArtistAliasStore(LocalJsonStore(Directory(supportPath))).load();
+  } catch (error, trace) {
+    // A damaged optional alias file must not prevent playback or be overwritten.
+    LOGGER.e('[artist aliases] $error', stackTrace: trace);
+  }
   if (File("$supportPath\\settings.json").existsSync()) {
     await AppSettings.readFromJson();
     await loadPrefFont();
   }
   if (File("$supportPath\\app_preference.json").existsSync()) {
     await AppPreference.read();
+  }
+  final identities = ArtistIdentityService(
+    store: LocalJsonStore(Directory(supportPath)),
+    library: () => AudioLibrary.instance,
+    artistSeparator: () => RegExp(AppSettings.instance.artistSplitPattern),
+    refresh: () async {
+      await PlayService.instance.reconcilePlaybackData(
+          AudioLibrary.instance.audioCollection,
+          removeMissing: false);
+      await LyricSearchIndex.instance.syncCurrentLibrary();
+    },
+  );
+  ArtistIdentityService.instance = identities;
+  try {
+    await identities.load();
+  } catch (error, trace) {
+    LOGGER.e('[artist identities] $error', stackTrace: trace);
   }
   final welcome = !File("$supportPath\\index.json").existsSync();
 

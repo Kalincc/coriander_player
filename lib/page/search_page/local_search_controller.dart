@@ -94,7 +94,7 @@ class LocalSearchController extends ValueNotifier<LocalSearchState> {
         result: result,
         items: library.artistCollection.values.toList(growable: false),
         matches: (artist) =>
-            artist.name.toLowerCase().contains(artistQueryInLowerCase),
+            library.artistMatchesQuery(artist, artistQueryInLowerCase),
         found: result.artists,
       )) {
         return;

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/app_settings.dart';
 import 'package:coriander_player/library/audio_library.dart';
+import 'package:coriander_player/library/artist_identity_service.dart';
 import 'package:coriander_player/library/lyric_search_index.dart';
 import 'package:coriander_player/library/playlist.dart';
 import 'package:coriander_player/lyric/lyric_source.dart';
@@ -107,6 +108,7 @@ class _UpdatingStateViewState extends State<UpdatingStateView> {
                 .initializePlaybackData(AudioLibrary.instance.audioCollection),
           ).load;
       await loadLibrary();
+      ArtistIdentityService.instance?.listenToLibrary();
       final onUpdated = widget.onUpdated;
       if (onUpdated != null) {
         onUpdated();

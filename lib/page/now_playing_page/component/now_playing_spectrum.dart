@@ -7,6 +7,91 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+/// Cover bounds in the background Stack's coordinates, not screen coordinates.
+/// Re-measure only on layout changes; spectrum ticks never rebuild the page.
+class SpectrumCoverGeometry extends ValueNotifier<Rect?> {
+  SpectrumCoverGeometry() : super(null);
+  final canvasKey = GlobalKey();
+  Rect? Function()? _measure;
+  int _owner = 0;
+  bool _scheduled = false;
+  bool _disposed = false;
+
+  int attach(Rect? Function() measure) {
+    _measure = measure;
+    scheduleMeasure();
+    return ++_owner;
+  }
+
+  void detach(int owner) {
+    if (owner != _owner) return;
+    _measure = null;
+    scheduleMeasure();
+  }
+
+  void scheduleMeasure() {
+    if (_disposed || _scheduled) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!_disposed) value = _measure?.call();
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _measure = null;
+    super.dispose();
+  }
+}
+
+class SpectrumCoverAnchor extends StatefulWidget {
+  const SpectrumCoverAnchor(
+      {super.key, required this.geometry, required this.child});
+  final SpectrumCoverGeometry geometry;
+  final Widget child;
+  @override
+  State<SpectrumCoverAnchor> createState() => _SpectrumCoverAnchorState();
+}
+
+class _SpectrumCoverAnchorState extends State<SpectrumCoverAnchor> {
+  final _boundsKey = GlobalKey();
+  late int _owner;
+
+  Rect? _measure() {
+    if (!mounted) return null;
+    final cover = _boundsKey.currentContext?.findRenderObject() as RenderBox?;
+    final canvas = widget.geometry.canvasKey.currentContext?.findRenderObject()
+        as RenderBox?;
+    if (cover == null || canvas == null || !cover.attached || !cover.hasSize) {
+      return null;
+    }
+    return Rect.fromPoints(
+        cover.localToGlobal(Offset.zero, ancestor: canvas),
+        cover.localToGlobal(cover.size.bottomRight(Offset.zero),
+            ancestor: canvas));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _owner = widget.geometry.attach(_measure);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    widget.geometry.scheduleMeasure();
+    return SizedBox(key: _boundsKey, child: widget.child);
+  }
+
+  @override
+  void dispose() {
+    widget.geometry.detach(_owner);
+    super.dispose();
+  }
+}
+
 class SpectrumMenu extends StatelessWidget {
   const SpectrumMenu({
     super.key,
@@ -73,6 +158,7 @@ class NowPlayingSpectrum extends StatelessWidget {
     required this.playerStates,
     required this.readSpectrum,
     required this.fallback,
+    required this.cover,
   });
 
   final ValueListenable<SpectrumOptions> options;
@@ -81,6 +167,7 @@ class NowPlayingSpectrum extends StatelessWidget {
   final Stream<PlayerState> playerStates;
   final double? Function(Float32List bins) readSpectrum;
   final Widget fallback;
+  final SpectrumCoverGeometry cover;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -96,6 +183,7 @@ class NowPlayingSpectrum extends StatelessWidget {
             positions: positions,
             playerStates: playerStates,
             readSpectrum: readSpectrum,
+            cover: cover,
           );
         },
       );
@@ -107,12 +195,14 @@ class _SpectrumSurface extends StatefulWidget {
     required this.positions,
     required this.playerStates,
     required this.readSpectrum,
+    required this.cover,
   });
 
   final SpectrumOptions options;
   final Stream<double> positions;
   final Stream<PlayerState> playerStates;
   final double? Function(Float32List bins) readSpectrum;
+  final SpectrumCoverGeometry cover;
 
   @override
   State<_SpectrumSurface> createState() => _SpectrumSurfaceState();
@@ -190,8 +280,8 @@ class _SpectrumSurfaceState extends State<_SpectrumSurface>
         color: scheme.secondaryContainer,
         child: RepaintBoundary(
           child: CustomPaint(
-            painter: _SpectrumPainter(
-                _motion, widget.options, scheme.onSecondaryContainer),
+            painter: _SpectrumPainter(_motion, widget.options,
+                scheme.onSecondaryContainer, widget.cover),
             willChange: true,
           ),
         ),
@@ -255,12 +345,13 @@ class _SpectrumMotion extends ChangeNotifier {
 }
 
 class _SpectrumPainter extends CustomPainter {
-  _SpectrumPainter(this.motion, this.options, this.ink)
-      : super(repaint: motion);
+  _SpectrumPainter(this.motion, this.options, this.ink, this.cover)
+      : super(repaint: Listenable.merge([motion, cover]));
 
   final _SpectrumMotion motion;
   final SpectrumOptions options;
   final Color ink;
+  final SpectrumCoverGeometry cover;
   final _bar = Paint()..strokeCap = StrokeCap.round;
   final _reflection = Paint()..strokeCap = StrokeCap.round;
   final _particle = Paint();
@@ -271,12 +362,15 @@ class _SpectrumPainter extends CustomPainter {
     final levels = motion.levels;
     final circular = options.style == SpectrumStyle.circle;
     final mirror = options.style == SpectrumStyle.mirror;
-    final center = Offset(size.width * .5, size.height * .47);
-    final radius = size.shortestSide * .23;
+    final bounds = cover.value;
+    if (circular && bounds == null) return;
+    final center = bounds?.center ?? Offset.zero;
+    final radius = (bounds?.shortestSide ?? 0) * .56;
     final step = size.width * .90 / levels.length;
     final baseline = size.height * (mirror ? .56 : .84);
-    final maxLength =
-        circular ? size.shortestSide * .18 : size.height * (mirror ? .30 : .54);
+    final maxLength = circular
+        ? bounds!.shortestSide * .28
+        : size.height * (mirror ? .30 : .54);
     _bar
       ..color = ink.withAlpha(78)
       ..strokeWidth = (circular ? radius * .10 : step * .56).clamp(1.0, 13.0);
@@ -307,7 +401,7 @@ class _SpectrumPainter extends CustomPainter {
         final dot = tip + direction * drift + tangent * ((i % 3 - 1) * 9 * age);
         _particle.color = ink.withAlpha((148 * level * (1 - age)).round());
         canvas.drawCircle(
-            dot, (1.3 + level * 1.8) * (1 - age * .45), _particle);
+            dot, (2.6 + level * 3.6) * (1 - age * .45), _particle);
       }
     }
   }
@@ -316,5 +410,6 @@ class _SpectrumPainter extends CustomPainter {
   bool shouldRepaint(_SpectrumPainter oldDelegate) =>
       motion != oldDelegate.motion ||
       options != oldDelegate.options ||
-      ink != oldDelegate.ink;
+      ink != oldDelegate.ink ||
+      cover != oldDelegate.cover;
 }

@@ -192,7 +192,7 @@ class AudioTile extends StatelessWidget {
                       ),
                       const SizedBox(width: 4.0),
                       Text(
-                        "${audio.artist} - ${audio.album}",
+                        "${audio.displayArtist} - ${audio.album}",
                         style: TextStyle(color: textColor),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

@@ -36,6 +36,7 @@ class UniDetailPage<P, S, T> extends StatefulWidget {
     this.sortMethods,
     this.multiSelectController,
     this.multiSelectViewActions,
+    this.extraActions = const [],
   });
 
   final PagePreference pref;
@@ -69,6 +70,7 @@ class UniDetailPage<P, S, T> extends StatefulWidget {
 
   final MultiSelectController<S>? multiSelectController;
   final List<Widget>? multiSelectViewActions;
+  final List<Widget> extraActions;
 
   @override
   State<UniDetailPage<P, S, T>> createState() => _UniDetailPageState<P, S, T>();
@@ -119,7 +121,7 @@ class _UniDetailPageState<P, S, T> extends State<UniDetailPage<P, S, T>> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    final List<Widget> actions = [];
+    final List<Widget> actions = [...widget.extraActions];
     if (widget.enableShufflePlay) {
       actions.add(ShufflePlay<S>(contentList: widget.secondaryContent));
     }

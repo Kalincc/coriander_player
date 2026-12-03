@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/library/audio_library.dart';
+import 'package:coriander_player/library/audio_path_key.dart';
+import 'package:coriander_player/library/library_update_coordinator.dart';
 import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/play_service/media_timeline_updater.dart';
 import 'package:coriander_player/play_service/playback_history_service.dart';
@@ -377,6 +379,10 @@ class PlaybackService extends ChangeNotifier
   }) async {
     if (audioIndex < 0 || audioIndex >= playlist.length) return;
     final audio = playlist[audioIndex];
+    if (libraryTagEditingPaths.contains(audioPathKey(audio.path))) {
+      showTextOnSnackBar('这首歌曲正在写回标签，请稍后播放');
+      return;
+    }
     try {
       _endHistorySession();
       _player.setSource(audio.path);

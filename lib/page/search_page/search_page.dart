@@ -48,7 +48,7 @@ class UnionSearchResult {
     }
 
     for (Artist item in library.artistCollection.values) {
-      if (item.name.toLowerCase().contains(artistQueryInLowerCase)) {
+      if (library.artistMatchesQuery(item, artistQueryInLowerCase)) {
         result.artists.add(item);
       }
     }

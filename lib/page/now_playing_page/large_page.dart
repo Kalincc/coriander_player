@@ -1,7 +1,8 @@
 part of 'page.dart';
 
 class _NowPlayingPage_Large extends StatelessWidget {
-  const _NowPlayingPage_Large();
+  const _NowPlayingPage_Large({required this.cover});
+  final SpectrumCoverGeometry cover;
 
   @override
   Widget build(BuildContext context) {
@@ -13,7 +14,7 @@ class _NowPlayingPage_Large extends StatelessWidget {
           Expanded(
             child: Row(
               children: [
-                const Expanded(child: _NowPlayingInfo()),
+                Expanded(child: _NowPlayingInfo(cover: cover)),
                 Expanded(
                   child: ValueListenableBuilder(
                     valueListenable: NOW_PLAYING_VIEW_MODE,

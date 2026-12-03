@@ -1,5 +1,6 @@
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/library/audio_library.dart';
+import 'package:coriander_player/library/artist_name_normalizer.dart';
 import 'package:coriander_player/page/album_artist_filter.dart';
 import 'package:coriander_player/page/album_grouping.dart';
 import 'package:coriander_player/utils.dart';
@@ -12,6 +13,22 @@ void main() {
 
     expect(filterArtistNames(names, ' AI '), ['Aimer']);
     expect(filterArtistNames(names, ''), ['Aimer', '陈奕迅', '周杰伦']);
+    expect(filterArtistNames(['王菲', '陈奕迅'], 'Faye'), ['王菲']);
+  });
+
+  test('online partial aliases follow manual disable rules in the album filter',
+      () {
+    final previousOnline = artistOnlineAliases;
+    final previousManual = artistNameOverrides;
+    addTearDown(() {
+      artistOnlineAliases = previousOnline;
+      artistNameOverrides = previousManual;
+    });
+    artistOnlineAliases = {'a-mei': '张惠妹'};
+    artistNameOverrides = {};
+    expect(filterArtistNames(['张惠妹', '王菲'], 'A-M'), ['张惠妹']);
+    artistNameOverrides = {'a-mei': 'a-mei'};
+    expect(filterArtistNames(['张惠妹', '王菲'], 'A-M'), isEmpty);
   });
 
   test('album derivation filters by artist and falls back for stale names', () {

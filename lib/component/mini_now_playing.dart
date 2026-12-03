@@ -124,7 +124,7 @@ class _NowPlayingForeground extends StatelessWidget {
                         /// artist - album
                         Text(
                           nowPlaying != null
-                              ? "${nowPlaying.artist} - ${nowPlaying.album}"
+                              ? "${nowPlaying.displayArtist} - ${nowPlaying.album}"
                               : "Enjoy music",
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
