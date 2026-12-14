@@ -31,6 +31,8 @@ class ThemeProvider extends ChangeNotifier {
 
   static ThemeProvider? _instance;
   int _themeGeneration = 0;
+  Color? _appliedSeed;
+  static void trimSeedCache() => _instance?._seeds.clear();
 
   void cancelPendingTheme() => _themeGeneration++;
   static void cancelPending() => _instance?.cancelPendingTheme();
@@ -51,6 +53,7 @@ class ThemeProvider extends ChangeNotifier {
 
   void applyTheme({required Color seedColor}) {
     cancelPendingTheme();
+    _appliedSeed = seedColor;
     lightScheme = ColorScheme.fromSeed(
       seedColor: seedColor,
       brightness: Brightness.light,
@@ -94,7 +97,8 @@ class ThemeProvider extends ChangeNotifier {
       _seeds[image] = seed;
       if (_seeds.length > 64) _seeds.remove(_seeds.keys.first);
       final color = Color(await seed);
-      if (request != _themeGeneration) return;
+      if (request != _themeGeneration || color == _appliedSeed) return;
+      _appliedSeed = color;
       lightScheme =
           ColorScheme.fromSeed(seedColor: color, brightness: Brightness.light);
       darkScheme =

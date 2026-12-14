@@ -411,6 +411,56 @@ void main() {
     expect(index.progress.error, isA<FormatException>());
   });
 
+  test('unchanged sync skips writes but retries a failed save', () async {
+    var writes = 0;
+    final index = LyricSearchIndex(
+      readIndex: () async => null,
+      writeIndex: (_) async {
+        if (++writes == 1) throw const FileSystemException('temporary failure');
+      },
+      fingerprintFor: (_) async => const LyricFileFingerprint(audioModified: 1),
+      lyricLinesFor: (_) async => const [],
+    );
+    await index.load();
+    final songs = [makeAudio('retry.flac', 1)];
+    await index.sync(songs);
+    expect(index.progress.error, isNotNull);
+    await index.sync(songs);
+    expect(index.progress.error, isNull);
+    await index.sync(songs);
+    expect(writes, 2);
+  });
+
+  test('large lyric index shares repeated strings and preserves exact text',
+      () async {
+    const text = 'Chorus repeated on the same track';
+    final entry = LyricIndexEntry(
+        audioPath: 'song',
+        fingerprint: const LyricFileFingerprint(audioModified: 1),
+        lines: List.generate(
+            4000,
+            (i) => LyricSearchLine(
+                startMs: i, text: text, searchForms: const [text])));
+    final data = jsonEncode({
+      'version': 2,
+      'entries': {'song': entry.toJson()}
+    });
+    expect(data.length, greaterThan(256 * 1024));
+    final index = LyricSearchIndex(
+      readIndex: () async => data,
+      writeIndex: (_) async => fail('unchanged index must not be rewritten'),
+      fingerprintFor: (_) async => entry.fingerprint,
+      lyricLinesFor: (_) async => fail('unchanged song must not be reread'),
+    );
+    await index.load();
+    expect(index.progress.error, isNull);
+    final loaded = index.entries['song']!;
+    expect(loaded, entry);
+    expect(loaded.lines.last.text, same(loaded.lines.first.searchForms.first));
+    await index.sync([makeAudio('song', 1)]);
+    expect(index.progress.error, isNull);
+  });
+
   test('deletion-only sync persists the exact versioned envelope', () async {
     String? persisted = jsonEncode({
       'version': 2,

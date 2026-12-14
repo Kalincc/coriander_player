@@ -17,10 +17,11 @@ class RectangleProgressIndicator extends StatefulWidget {
       _RectangleProgressIndicatorState();
 }
 
-class _RectangleProgressIndicatorState
-    extends State<RectangleProgressIndicator> {
+class _RectangleProgressIndicatorState extends State<RectangleProgressIndicator>
+    with WidgetsBindingObserver {
   /// [positionStream] 的订阅，在dispose取消订阅
-  late StreamSubscription<double> subscription;
+  StreamSubscription<double>? _subscription;
+  bool _visible = false;
 
   /// position / length, [0, 1]
   final progress = ValueNotifier<double>(0);
@@ -28,10 +29,38 @@ class _RectangleProgressIndicatorState
   @override
   void initState() {
     super.initState();
-    subscription =
-        PlayService.instance.playbackService.positionStream.listen((event) {
-      progress.value = event / PlayService.instance.playbackService.length;
-    });
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible = TickerMode.of(context);
+    _syncVisibility(WidgetsBinding.instance.lifecycleState);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) =>
+      _syncVisibility(state);
+
+  void _syncVisibility(AppLifecycleState? state) {
+    if (!_visible ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _subscription?.cancel();
+      _subscription = null;
+      return;
+    }
+    if (_subscription != null) return;
+    final player = PlayService.instance.playbackService;
+    void update(double position) {
+      final length = player.length;
+      progress.value = length > 0 ? (position / length).clamp(0.0, 1.0) : 0;
+    }
+
+    update(player.position);
+    _subscription = player.positionStream.listen(update);
   }
 
   @override
@@ -40,14 +69,16 @@ class _RectangleProgressIndicatorState
     return CustomPaint(
       size: widget.size,
       painter: RectangleProgressPainter(progress: progress, scheme: scheme),
-      child: widget.child,
+      child: RepaintBoundary(child: widget.child),
     );
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _subscription?.cancel();
+    progress.dispose();
     super.dispose();
-    subscription.cancel();
   }
 }
 
@@ -82,7 +113,8 @@ class RectangleProgressPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(RectangleProgressPainter oldDelegate) => false;
+  bool shouldRepaint(RectangleProgressPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.scheme != scheme;
 
   @override
   bool shouldRebuildSemantics(RectangleProgressPainter oldDelegate) => false;

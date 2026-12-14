@@ -32,8 +32,9 @@ class LibraryStartupLoader {
     await reloadLibrary();
     await loadPlaylists();
     await loadLyricSources();
-    await loadLyricIndex();
-    await loadPlaybackHistory();
+    // Playlists and lyric sources must be ready before history marks user
+    // state as safe to save. The read-only search index is independent.
+    await Future.wait([loadLyricIndex(), loadPlaybackHistory()]);
   }
 }
 

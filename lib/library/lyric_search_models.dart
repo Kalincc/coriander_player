@@ -41,7 +41,7 @@ class LyricSearchLine {
         translation: json['translation'] as String?,
         searchForms: json['searchForms'] == null
             ? null
-            : List<String>.from(json['searchForms'] as List),
+            : List<String>.from(json['searchForms'] as List, growable: false),
       );
 
   @override
@@ -120,7 +120,9 @@ class LyricIndexEntry {
         lines: (json['lines'] as List)
             .map(
               (line) => LyricSearchLine.fromJson(
-                Map<String, dynamic>.from(line as Map),
+                line is Map<String, dynamic>
+                    ? line
+                    : Map<String, dynamic>.from(line as Map),
               ),
             )
             .toList(),

@@ -60,7 +60,7 @@ class MovingCover extends StatelessWidget {
             [preference.coverMotion, preference.spectrum, exclusive]),
         builder: (context, _) {
           final mode = preference.coverMotion.value;
-          final round = mode == CoverMotion.record;
+          final round = mode != CoverMotion.still;
           final ring = !exclusive.value &&
               preference.spectrum.value.style.surroundsCover;
           return LayoutBuilder(builder: (context, constraints) {
@@ -74,6 +74,7 @@ class MovingCover extends StatelessWidget {
               child: SpectrumCoverAnchor(
                 geometry: geometry,
                 round: round,
+                availableRadius: constraints.biggest.shortestSide / 2,
                 child: StreamBuilder<PlayerState>(
                   stream: states,
                   initialData: initialState,
@@ -111,12 +112,7 @@ class _MotionState extends State<_Motion>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final _controller = AnimationController(
       vsync: this,
-      duration: Duration(
-          seconds: switch (widget.mode) {
-        CoverMotion.record => 32,
-        CoverMotion.zoom => 18,
-        _ => 10,
-      }));
+      duration: Duration(seconds: widget.mode == CoverMotion.record ? 32 : 6));
 
   @override
   void initState() {
@@ -159,23 +155,63 @@ class _MotionState extends State<_Motion>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.mode == CoverMotion.still) {
+      return ClipRRect(
+          borderRadius: BorderRadius.circular(8), child: widget.child);
+    }
     if (widget.mode == CoverMotion.record) {
-      return ClipOval(
+      return _DiscFrame(
           child: RotationTransition(turns: _controller, child: widget.child));
     }
-    Widget frame(Widget image) =>
-        ClipRRect(borderRadius: BorderRadius.circular(8), child: image);
-    if (widget.mode == CoverMotion.still) return frame(widget.child);
     final zoom = widget.mode == CoverMotion.zoom;
     final scaled = AnimatedBuilder(
       animation: _controller,
-      child: zoom ? widget.child : frame(widget.child),
+      child: zoom ? widget.child : _DiscFrame(child: widget.child),
       builder: (_, child) {
         final wave = (1 - math.cos(_controller.value * 2 * math.pi)) / 2;
         return Transform.scale(
-            scale: 1 + (zoom ? .065 : -.035) * wave, child: child);
+            scale: 1 + (zoom ? .2 : -.2) * wave, child: child);
       },
     );
-    return zoom ? frame(scaled) : scaled;
+    return zoom ? _DiscFrame(child: scaled) : scaled;
+  }
+}
+
+/// Keep the halo outside the clip. The breathing transform scales both layers,
+/// while zoom and rotation move only the artwork inside the fixed aperture.
+class _DiscFrame extends StatelessWidget {
+  const _DiscFrame({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = Theme.of(context).colorScheme.primary;
+    return Stack(
+      fit: StackFit.expand,
+      clipBehavior: Clip.none,
+      children: [
+        RepaintBoundary(
+          child: Transform.scale(
+            scale: 1.10,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  // The artwork edge sits at 1 / 1.10 of the halo radius.
+                  stops: const [0.90, 0.92, 0.955, 1],
+                  colors: [
+                    Colors.white.withAlpha(170),
+                    Color.lerp(Colors.white, tint, .32)!.withAlpha(110),
+                    tint.withAlpha(38),
+                    tint.withAlpha(0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        ClipOval(child: child),
+      ],
+    );
   }
 }

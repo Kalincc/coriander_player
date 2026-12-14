@@ -6,6 +6,32 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('a pending close reports the blocked stage without forcing exit',
+      (tester) async {
+    final waiting = Completer<void>();
+    final messages = <String>[];
+    var closed = false;
+    final shutdown = ApplicationShutdown(
+      savePlaylists: () async {},
+      saveLyricSources: () async {},
+      saveSettings: () async {},
+      savePreferences: () async {},
+      closePlayback: () => waiting.future,
+      unregisterHotkeys: () async {},
+      closeWindow: () async => closed = true,
+      recordDiagnostics: (message) async => messages.add(message),
+    );
+    final closing = shutdown.exitNormally();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(messages.single, contains('waiting for audio resources'));
+    expect(closed, isFalse);
+    waiting.complete();
+    await tester.pump();
+    await closing;
+    expect(closed, isTrue);
+  });
+
   testWidgets('a blocked diagnostic writer cannot hold the window open',
       (tester) async {
     var closed = false;

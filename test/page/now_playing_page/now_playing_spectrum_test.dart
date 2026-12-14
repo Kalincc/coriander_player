@@ -11,6 +11,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('ring gain doubles the peak and keeps adjacent levels distinct', () {
+    expect(SpectrumRing.extension(1, .28), closeTo(.28, 1e-9));
+    expect(SpectrumRing.extension(.5, .28), closeTo(.1568, 1e-9));
+    for (final limit in [.195, .23, .28]) {
+      var previous = 0.0;
+      for (var i = 1; i <= 100; i++) {
+        final value = SpectrumRing.extension(i / 100, limit);
+        expect(value, greaterThan(previous));
+        expect(value, greaterThan(.14 * i / 100));
+        previous = value;
+      }
+      expect(previous, closeTo(limit, 1e-9));
+    }
+  });
+
   testWidgets('motion menu, pause, resume, stable ring and saved shape',
       (tester) async {
     final pref = NowPlayingPagePreference(
@@ -40,10 +55,23 @@ void main() {
                   onChanged: (mode) => pref.coverMotion.value = mode)),
         ]))));
     final initial = fixture.cover.value!.rect;
-    expect(initial.width * SpectrumRing.diameter(false), closeTo(600, .001));
+    expect(fixture.cover.value!.round, isTrue);
+    expect(initial.width * SpectrumRing.diameter(true), closeTo(600, .001));
+    final disc =
+        find.ancestor(of: find.byKey(art), matching: find.byType(ClipOval));
+    final halo = find.byWidgetPredicate((w) =>
+        w is DecoratedBox &&
+        w.decoration is BoxDecoration &&
+        (w.decoration as BoxDecoration).gradient is RadialGradient);
+    expect(disc, findsOneWidget);
+    expect(halo, findsOneWidget);
     double width() => tester.getRect(find.byKey(art)).width;
-    await tester.pump(const Duration(seconds: 5));
-    expect(width(), closeTo(initial.width * .965, .001));
+    await tester.pump(const Duration(seconds: 3));
+    expect(width(), closeTo(initial.width * .8, .001));
+    expect(tester.getRect(disc).width, closeTo(width(), .001));
+    expect(tester.getRect(halo).width, closeTo(width() * 1.1, .001));
+    await tester.pump(const Duration(seconds: 3));
+    expect(width(), closeTo(initial.width, .001));
     expect(fixture.cover.value!.rect, initial);
     fixture.states.add(PlayerState.paused);
     await tester.pump();
@@ -56,7 +84,7 @@ void main() {
     await tester.tap(find.text('唱片旋转'));
     await tester.pumpAndSettle();
     expect(fixture.cover.value!.round, isTrue);
-    expect(fixture.cover.value!.rect.width, greaterThan(initial.width));
+    expect(fixture.cover.value!.rect.width, initial.width);
     final saved = NowPlayingPagePreference.fromMap(pref.toMap());
     addTearDown(saved.dispose);
     expect(saved.coverMotion.value, CoverMotion.record);
@@ -72,12 +100,18 @@ void main() {
     expect(rotation.value, closeTo(.25, .001));
     pref.coverMotion.value = CoverMotion.zoom;
     await tester.pump();
-    await tester.pump(const Duration(seconds: 9));
-    expect(width(), closeTo(initial.width * 1.065, .001));
+    await tester.pump(const Duration(seconds: 3));
+    expect(width(), closeTo(initial.width * 1.2, .001));
+    expect(tester.getRect(disc), initial);
+    expect(tester.getRect(halo).width, closeTo(initial.width * 1.1, .001));
+    await tester.pump(const Duration(seconds: 3));
+    expect(width(), closeTo(initial.width, .001));
     pref.coverMotion.value = CoverMotion.still;
     fixture.exclusive.value = true;
     await tester.pumpAndSettle();
     expect(width(), 400);
+    expect(disc, findsNothing);
+    expect(halo, findsNothing);
   });
 
   testWidgets('only the enabled, visible shared page subscribes to playback',
@@ -158,30 +192,41 @@ void main() {
     fixture.positions.add(.5);
     await tester.pump();
     final bars = _draw(tester);
-    final lines = _calls(bars, #drawLine);
-    expect(lines, hasLength(192));
+    final batches = _calls(bars, #drawRawPoints);
+    expect(batches, hasLength(2));
+    final lines = batches.first[1] as Float32List;
+    final peaks = batches.last[1] as Float32List;
+    expect(lines, hasLength(96 * 4));
+    expect(peaks, hasLength(96 * 4));
     final particles = _calls(bars, #drawCircle);
     expect(particles, hasLength(24));
     expect(particles.first[1], inInclusiveRange(1.7, 4.5));
-    expect(lines.first[0].dy, lines.first[1].dy);
-    expect(lines[1][0].dx, lines[1][1].dx);
-    expect(lines[1][0].dy, greaterThan(lines[1][1].dy));
+    expect(peaks[1], peaks[3]);
+    expect(lines[0], lines[2]);
+    expect(lines[1], greaterThan(lines[3]));
 
     fixture.options.value = (style: SpectrumStyle.mirror, particles: false);
     await tester.pump();
     final mirror = _draw(tester);
-    final mirroredLines = _calls(mirror, #drawLine);
-    expect(mirroredLines, hasLength(192));
-    expect(mirroredLines[0][0], mirroredLines[1][0]);
-    final axis = mirroredLines[0][0].dy as double;
-    expect(mirroredLines[1][1].dy - axis,
-        closeTo((axis - mirroredLines[0][1].dy) * .54, .001));
+    final mirrored = _calls(mirror, #drawRawPoints);
+    expect(mirrored, hasLength(2));
+    final main = mirrored.first[1] as Float32List;
+    final reflection = mirrored.last[1] as Float32List;
+    expect(main, hasLength(96 * 4));
+    expect(reflection, hasLength(96 * 4));
+    expect(main[0], reflection[0]);
+    expect(main[1], reflection[1]);
+    expect(reflection[3] - main[1], closeTo((main[1] - main[3]) * .54, .001));
     expect(_calls(mirror, #drawCircle), isEmpty);
 
     fixture.options.value = (style: SpectrumStyle.circle, particles: true);
     await tester.pump();
     final circle = _calls(_draw(tester), #drawLine);
     expect(circle, hasLength(48));
+    final side = fixture.cover.value!.rect.width;
+    final reach =
+        ((circle[12][1] as Offset) - (circle[12][0] as Offset)).distance;
+    expect(reach, greaterThan(side * .14));
     expect(circle[12][0].dx, lessThan(circle[12][1].dx));
     expect(circle[12][0].dy, closeTo(circle[12][1].dy, 1e-8));
 
@@ -252,6 +297,10 @@ void main() {
     fixture.options.value = (style: SpectrumStyle.ripple, particles: true);
     await tester.pump();
     expect(_calls(_draw(tester), #drawPath), isEmpty);
+    final before = fixture.reads;
+    fixture.positions.add(.8);
+    await tester.pump();
+    expect(fixture.reads, before);
     expect(tester.takeException(), isNull);
   });
 }

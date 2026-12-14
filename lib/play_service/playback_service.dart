@@ -439,6 +439,11 @@ class PlaybackService extends ChangeNotifier
 
   Stream<double> get positionStream => _player.positionStream;
 
+  // Text changes only at second boundaries. The slider and lyrics retain
+  // full-resolution progress, including during a seek.
+  late final Stream<int> elapsedSeconds =
+      positionStream.map((position) => position.floor()).distinct();
+
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
 
   double? readSharedSpectrum(Float32List bins) =>
@@ -648,13 +653,18 @@ class PlaybackService extends ChangeNotifier
   void start() {
     if (_closed || ApplicationShutdown.production().isClosing) return;
     try {
-      if (_player.playerState == PlayerState.unknown &&
+      final state = _player.playerState;
+      // A rebuilt button or a media key sees STOPPED after the one-shot
+      // completion event. Reopen the source instead of resuming at EOF.
+      if ((state == PlayerState.unknown || state == PlayerState.stopped) &&
           nowPlaying != null &&
           _playlistIndex != null) {
-        unawaited(_resumeFromSavedState(Duration.zero));
+        if (_requestedIndex == null) {
+          unawaited(_resumeFromSavedState(Duration.zero));
+        }
         return;
       }
-      final wasPlaying = _player.playerState == PlayerState.playing;
+      final wasPlaying = state == PlayerState.playing;
       _startPlayer();
       final audio = nowPlaying;
       if (!wasPlaying && audio != null) {
@@ -733,13 +743,16 @@ class PlaybackService extends ChangeNotifier
     await _playbackHistoryService?.endSession(flush: true);
     await Future.wait([
       _playerStateStreamSub.cancel(),
-      _smtcEventStreamSub.cancel(),
       _positionStreamSub.cancel(),
     ]);
     // A deadline retains the window for a retry; it never frees native resources
     // underneath an operation that only timed out on the Dart side.
     await Future.wait(List.of(_mediaTasks)).timeout(const Duration(seconds: 2));
+    // The idle Rust stream awaits a port message even during cancellation.
+    // Removing the native button handler releases its sink and wakes the port.
+    // _closed already ignores any buttons delivered while draining updates.
     await (_mediaClose ??= _smtc.close()).timeout(const Duration(seconds: 2));
+    await _smtcEventStreamSub.cancel().timeout(const Duration(seconds: 2));
     await _player.close();
   }
 }

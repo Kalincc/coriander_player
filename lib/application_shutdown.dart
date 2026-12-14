@@ -117,9 +117,16 @@ class ApplicationShutdown with WindowListener {
 
   Future<void> _timed(String stage, FutureOr<void> Function() action) async {
     final watch = Stopwatch()..start();
+    final slow = recordDiagnostics == null
+        ? null
+        : Timer(
+            const Duration(seconds: 2),
+            () => unawaited(_writeTimings('waiting for $stage')),
+          );
     try {
       await action();
     } finally {
+      slow?.cancel();
       _timings[stage] = watch.elapsedMilliseconds;
       LOGGER.i('[shutdown] $stage: ${watch.elapsedMilliseconds} ms');
     }

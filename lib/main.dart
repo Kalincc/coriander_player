@@ -58,8 +58,20 @@ Future<void> loadPrefFont() async {
   }
 }
 
+// Installed once for the lifetime of the desktop application. Flutter already
+// clears its own image cache on memory pressure.
+class _ArtworkMemoryObserver with WidgetsBindingObserver {
+  @override
+  void didHaveMemoryPressure() {
+    AudioLibrary.trimArtworkCache();
+    ThemeProvider.trimSeedCache();
+  }
+}
+
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  WidgetsFlutterBinding.ensureInitialized()
+      .addObserver(_ArtworkMemoryObserver());
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
 
   await RustLib.init();
 

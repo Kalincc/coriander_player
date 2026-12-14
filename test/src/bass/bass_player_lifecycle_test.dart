@@ -8,6 +8,7 @@ import 'package:coriander_player/app_settings.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/lyric/lyric_source.dart';
 import 'package:coriander_player/play_service/play_service.dart';
+import 'package:coriander_player/play_service/playback_service.dart';
 import 'package:coriander_player/src/bass/bass.dart' as bass;
 import 'package:coriander_player/src/bass/bass_wasapi.dart' as wasapi;
 import 'package:coriander_player/src/bass/bass_player.dart';
@@ -28,6 +29,35 @@ void main() {
     expect(() => service.playbackService, throwsStateError);
     expect(() => service.lyricService, throwsStateError);
     expect(() => service.desktopLyricService, throwsStateError);
+  });
+
+  testWidgets('elapsed label skips repeated ticks and follows backward seeks',
+      (tester) async {
+    final native = _Bass()..total = 30000;
+    final media = _Media();
+    final player = BassPlayer.forTesting(native, _Wasapi());
+    final service = PlayService.forTesting(player: player, media: media);
+    final seconds = <int>[];
+    final playback = service.playbackService;
+    final sub = playback.elapsedSeconds.listen(seconds.add);
+    try {
+      player.setSource('progress.flac');
+      player.start();
+      for (final pos in [0, 5, 38, 99, 100, 158, 200, 95]) {
+        native.positionBytes = pos;
+        await tester.pump(const Duration(milliseconds: 33));
+      }
+      expect(seconds, [0, 1, 2, 0]);
+    } finally {
+      player.stopProgressUpdates();
+      unawaited(sub.cancel());
+      await tester.pump();
+      media.closed.complete();
+      await tester.runAsync(() async {
+        await service.close().timeout(const Duration(seconds: 3));
+        await media.events.close();
+      });
+    }
   });
 
   testWidgets('slow system media updates serialize and retain the latest song',
@@ -88,6 +118,151 @@ void main() {
     expect(native.released, [1]);
     expect(player.captureSnapshot().path, 'next.flac');
   });
+
+  // Observed STOPPED positions and lengths from kalin.23, in PCM bytes.
+  const tails = [
+    (203500432, 203526608),
+    (203501880, 203526608),
+    (191212008, 191250016),
+    (216567880, 216588176),
+    (93171048, 93186240),
+    (73761912, 73768128),
+  ];
+  for (final (mode, from, to) in [
+    (PlayMode.forward, 0, 1),
+    (PlayMode.forward, 2, null),
+    (PlayMode.loop, 2, 0),
+    (PlayMode.singleLoop, 1, 1),
+  ]) {
+    testWidgets('short end follows $mode at index $from exactly once',
+        (tester) async {
+      final oldDynamic = AppSettings.instance.dynamicTheme;
+      AppSettings.instance.dynamicTheme = false;
+      final native = _Bass()..bytesPerSecond = 352800;
+      final media = _Media();
+      final service = PlayService.forTesting(
+          player: BassPlayer.forTesting(native, _Wasapi()), media: media);
+      final playback = service.playbackService;
+      final songs = [
+        for (var i = 0; i < 3; i++)
+          Audio('Track $i', 'Artist', 'Album', 1, 180, 320, 44100,
+              'D:/tail-$i.m4a', 0, 0, null)
+      ];
+      for (final song in songs) {
+        setLyricSourceForPath(song.path, LyricSource(LyricSourceType.local));
+      }
+      try {
+        playback.playMode.value = mode;
+        for (final (bytes, total) in tails) {
+          playback.play(from, songs);
+          await tester.pump();
+          expect(playback.nowPlaying, songs[from]);
+          final before = native.nextHandle;
+          native
+            ..positionBytes = bytes
+            ..total = total
+            ..active = bass.BASS_ACTIVE_STOPPED;
+          await tester.pump(const Duration(milliseconds: 33));
+          expect(native.nextHandle, before);
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(playback.nowPlaying, songs[to ?? from],
+              reason: '$bytes/$total');
+          expect(native.nextHandle, before + (to == null ? 0 : 1));
+        }
+        if (to == null) {
+          // A rebuilt control sees the native STOPPED state, not the earlier
+          // completed event. Pressing Play must reopen the ended source.
+          final previous = native.nextHandle;
+          playback.start();
+          await tester.pump();
+          expect(native.nextHandle, previous + 1);
+          expect(playback.nowPlaying, songs[from]);
+          playback.nextAudio();
+          await tester.pump();
+          expect(playback.nowPlaying, songs.first);
+        }
+      } finally {
+        media.closed.complete();
+        await tester.runAsync(() async {
+          await service.close().timeout(const Duration(seconds: 3));
+          await media.events.close();
+        });
+        AppSettings.instance.dynamicTheme = oldDynamic;
+        for (final song in songs) {
+          LYRIC_SOURCES.remove(song.path);
+        }
+      }
+    });
+  }
+
+  for (final action in [
+    'delayed end',
+    'device failure',
+    'pause',
+    'seek back',
+    'replace',
+    'shutdown',
+    'resume',
+    'error',
+    'invalid',
+    'short clip',
+    'too far'
+  ]) {
+    testWidgets('pending end: $action', (tester) async {
+      final native = _Bass()..total = 10000;
+      final player = BassPlayer.forTesting(native, _Wasapi());
+      addTearDown(player.free);
+      final events = <PlayerState>[];
+      player.playerStateStream.listen(events.add);
+      player.setSource('song.m4a');
+      player.start();
+      player.seek(99.9);
+      if (action == 'error') native.error = bass.BASS_ERROR_HANDLE;
+      if (action == 'invalid') native.positionBytes = -1;
+      if (action == 'short clip') {
+        native
+          ..total = 20
+          ..positionBytes = 10;
+      }
+      if (action == 'too far') native.positionBytes = 9960;
+      native.active = bass.BASS_ACTIVE_STOPPED;
+      await tester.pump(const Duration(milliseconds: 33));
+      expect(events, isNot(contains(PlayerState.completed)));
+      switch (action) {
+        case 'delayed end':
+        case 'device failure':
+          native.emit(
+              action == 'delayed end'
+                  ? bass.BASS_SYNC_END
+                  : bass.BASS_SYNC_DEV_FAIL,
+              0);
+          await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)));
+          await tester.pump(const Duration(milliseconds: 33));
+          if (action == 'delayed end') {
+            expect(events, contains(PlayerState.completed));
+          }
+        case 'pause':
+          player.pause();
+        case 'seek back':
+          player.seek(2);
+        case 'replace':
+          player.setSource('next.flac');
+        case 'shutdown':
+          player.stopProgressUpdates();
+        case 'resume':
+          native.active = bass.BASS_ACTIVE_PLAYING;
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      player.stopProgressUpdates();
+      expect(events.where((e) => e == PlayerState.completed),
+          hasLength(action == 'delayed end' ? 1 : 0));
+      if (['device failure', 'error', 'invalid', 'short clip', 'too far']
+          .contains(action)) {
+        expect(events, contains(PlayerState.stopped));
+      }
+    });
+  }
 
   for (final error in [0, bass.BASS_ERROR_HANDLE]) {
     testWidgets('unexpected stop ($error) never advances the queue',
@@ -174,6 +349,32 @@ void main() {
     player.free();
   });
 
+  test('idle media stream cancellation must not block native close', () async {
+    final native = _Bass();
+    final media = _IdleMedia();
+    final service = PlayService.forTesting(
+        player: BassPlayer.forTesting(native, _Wasapi()), media: media);
+    var destroyed = false;
+    final shutdown = ApplicationShutdown(
+      savePlaylists: () async {},
+      saveLyricSources: () async {},
+      saveSettings: () async {},
+      savePreferences: () async {},
+      preparePlaybackShutdown: service.playbackService.prepareForShutdown,
+      closePlayback: service.close,
+      unregisterHotkeys: () async {},
+      closeWindow: () async => destroyed = true,
+    );
+    final first = shutdown.exitNormally();
+    final second = shutdown.exitNormally();
+    await Future.wait([first, second]).timeout(const Duration(seconds: 1));
+    expect(media.closeCount, 1);
+    expect(media.cancelled, isTrue);
+    expect(native.freeCount, 1);
+    expect(destroyed, isTrue);
+    await media.events.close();
+  });
+
   test('window close waits for the real media close before unloading audio',
       () async {
     final native = _Bass();
@@ -209,6 +410,7 @@ class _Bass extends bass.Bass {
   _Bass()
       : super.fromLookup(
             <T extends NativeType>(String _) => throw UnimplementedError());
+  int total = 100, bytesPerSecond = 100;
   int active = bass.BASS_ACTIVE_PLAYING, error = 0, positionBytes = 10;
   int nextHandle = 0, currentHandle = 0, freeCount = 0, deviceStarts = 0;
   bool failOpen = false, failOnRead = false;
@@ -256,11 +458,12 @@ class _Bass extends bass.Bass {
   @override
   int BASS_ChannelGetPosition(int handle, int mode) => positionBytes;
   @override
-  int BASS_ChannelGetLength(int handle, int mode) => 100;
+  int BASS_ChannelGetLength(int handle, int mode) => total;
   @override
-  double BASS_ChannelBytes2Seconds(int handle, int pos) => pos / 100;
+  double BASS_ChannelBytes2Seconds(int handle, int pos) => pos / bytesPerSecond;
   @override
-  int BASS_ChannelSeconds2Bytes(int handle, double pos) => (pos * 100).round();
+  int BASS_ChannelSeconds2Bytes(int handle, double pos) =>
+      (pos * bytesPerSecond).round();
   @override
   int BASS_ChannelGetAttribute(
       int handle, int attribute, Pointer<Float> value) {
@@ -329,6 +532,26 @@ class _Wasapi extends wasapi.BassWasapi {
   int BASS_WASAPI_Free() => 1;
   @override
   int BASS_WASAPI_IsStarted() => 0;
+}
+
+// The idle Rust stream cannot complete cancellation until the native
+// ButtonPressed handler releases its sink.
+class _IdleMedia extends _Media {
+  bool cancelled = false;
+  late final _buttons = StreamController<SMTCControlEvent>(onCancel: () async {
+    await closed.future;
+    cancelled = true;
+  });
+
+  @override
+  Stream<SMTCControlEvent> subscribeToControlEvents() => _buttons.stream;
+
+  @override
+  Future<void> close() async {
+    closeCount++;
+    closed.complete();
+    await _buttons.close();
+  }
 }
 
 class _Media implements SmtcFlutter {

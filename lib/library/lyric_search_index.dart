@@ -135,6 +135,7 @@ class LyricSearchIndex extends ChangeNotifier {
   LyricIndexProgress progress = const LyricIndexProgress();
 
   bool _loaded = false;
+  bool _dirty = false;
   Future<void>? _loadFuture;
   Future<void> _syncTail = Future.value();
 
@@ -168,39 +169,46 @@ class LyricSearchIndex extends ChangeNotifier {
     return _loadFuture ??= _load();
   }
 
+  static Map<String, LyricIndexEntry> _decode(String contents) {
+    // Keep the pool local to one load. Repeated lyrics and search forms
+    // share their strings without retaining previous library snapshots.
+    final strings = <String>{};
+    final envelope = jsonDecode(contents, reviver: (key, value) {
+      if (value is! String) return value;
+      if (strings.add(value)) return value;
+      return strings.lookup(value)!;
+    }) as Map<String, dynamic>;
+    if (envelope.length != 2 ||
+        !envelope.containsKey('version') ||
+        !envelope.containsKey('entries')) {
+      throw const FormatException('Invalid lyric index envelope');
+    }
+    if (envelope['version'] != formatVersion) {
+      throw FormatException(
+        'Unsupported lyric index version: ${envelope['version']}',
+      );
+    }
+    final encoded = envelope['entries'] as Map<String, dynamic>;
+    return encoded.map((key, value) =>
+        MapEntry(key, LyricIndexEntry.fromJson(value as Map<String, dynamic>)));
+  }
+
   Future<void> _load() async {
     try {
       final contents = await readIndex();
-      final loadedEntries = <String, LyricIndexEntry>{};
-      if (contents != null) {
-        final envelope = Map<String, dynamic>.from(
-          jsonDecode(contents) as Map,
-        );
-        if (envelope.length != 2 ||
-            !envelope.containsKey('version') ||
-            !envelope.containsKey('entries')) {
-          throw const FormatException('Invalid lyric index envelope');
-        }
-        if (envelope['version'] != formatVersion) {
-          throw FormatException(
-            'Unsupported lyric index version: ${envelope['version']}',
-          );
-        }
-        final encodedEntries = Map<String, dynamic>.from(
-          envelope['entries'] as Map,
-        );
-        for (final encodedEntry in encodedEntries.entries) {
-          loadedEntries[encodedEntry.key] = LyricIndexEntry.fromJson(
-            Map<String, dynamic>.from(encodedEntry.value as Map),
-          );
-        }
-      }
+      final loadedEntries = contents == null
+          ? <String, LyricIndexEntry>{}
+          : contents.length >= 256 * 1024
+              ? await compute(_decode, contents, debugLabel: 'Load lyric index')
+              : _decode(contents);
+      _dirty = contents == null;
       entries
         ..clear()
         ..addAll(loadedEntries);
       progress = const LyricIndexProgress();
     } catch (error) {
       entries.clear();
+      _dirty = true;
       progress = LyricIndexProgress(error: error);
     } finally {
       _loaded = true;
@@ -236,7 +244,9 @@ class LyricSearchIndex extends ChangeNotifier {
 
   Future<void> _sync(List<Audio> audioList) async {
     final availablePaths = audioList.map((audio) => audio.path).toSet();
+    final previousLength = entries.length;
     entries.removeWhere((path, _) => !availablePaths.contains(path));
+    _dirty |= previousLength != entries.length;
 
     Object? syncError;
     progress = const LyricIndexProgress(isSyncing: true);
@@ -272,6 +282,7 @@ class LyricSearchIndex extends ChangeNotifier {
             fingerprint: pending.fingerprint,
             lines: lines,
           );
+          _dirty = true;
         } catch (error) {
           syncError = error;
         } finally {
@@ -294,18 +305,19 @@ class LyricSearchIndex extends ChangeNotifier {
       ]);
     }
 
-    try {
-      await writeIndex(
-        jsonEncode({
+    if (_dirty) {
+      try {
+        await writeIndex(jsonEncode({
           'version': formatVersion,
           'entries': {
             for (final entry in entries.entries)
               entry.key: entry.value.toJson(),
           },
-        }),
-      );
-    } catch (error) {
-      syncError = error;
+        }));
+        _dirty = false;
+      } catch (error) {
+        syncError = error;
+      }
     }
 
     progress = LyricIndexProgress(

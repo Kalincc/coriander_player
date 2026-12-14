@@ -135,6 +135,8 @@ class BassPlayer implements OutputModeOperations {
   bool _freed = false;
   bool _wantPlaying = false;
   bool _endSignalled = false;
+  bool _deviceFailed = false;
+  int _pendingEndTicks = 0;
   int _sourceGeneration = 0;
   int _recoveryAttempts = 0;
   Duration? _lastRecovery;
@@ -188,6 +190,7 @@ class BassPlayer implements OutputModeOperations {
         if (type == BASS.BASS_SYNC_END) {
           _endSignalled = true;
         } else {
+          if (type == BASS.BASS_SYNC_DEV_FAIL) _deviceFailed = true;
           final event = type == BASS.BASS_SYNC_DEV_FAIL
               ? 'device-failed'
               : data == 0
@@ -284,6 +287,33 @@ class BassPlayer implements OutputModeOperations {
     return rate;
   }
 
+  // Some decoders stop a few PCM frames short of the advertised length.
+  // Only infer EOF after STOPPED, never from the position of a playing track.
+  bool _nearEnd(int bytes, int end) {
+    if (bytes <= 0 || end <= bytes || end - bytes > end * .01) return false;
+    final remaining = _bass.BASS_ChannelBytes2Seconds(_fstream!, end - bytes);
+    return remaining.isFinite && remaining > 0 && remaining <= .25;
+  }
+
+  void _handleStopped(int error) {
+    final bytes = _bass.BASS_ChannelGetPosition(_fstream!, BASS.BASS_POS_BYTE);
+    final end = _bass.BASS_ChannelGetLength(_fstream!, BASS.BASS_POS_BYTE);
+    final valid = _wantPlaying && !_deviceFailed && error == 0 && bytes >= 0;
+    var completed = valid && (_endSignalled || (end > 0 && bytes >= end));
+    if (valid && !completed && _nearEnd(bytes, end)) {
+      // END and DEV_FAIL are delivered asynchronously. Keep the existing
+      // progress timer alive for three more ticks (~99 ms), rechecking state.
+      if (_pendingEndTicks++ < 3) return;
+      completed = true;
+    }
+    stopProgressUpdates();
+    _publishState(completed ? PlayerState.completed : PlayerState.stopped);
+    if (!completed) {
+      _diagnose('[playback stopped unexpectedly] error=$error; '
+          'position=$bytes; length=$end; deviceFailed=$_deviceFailed');
+    }
+  }
+
   void _updatePosition() {
     if (_closed || _fstream == null) return;
     final progress = position;
@@ -308,20 +338,14 @@ class BassPlayer implements OutputModeOperations {
     }
     _positionStreamController.add(progress);
     if (state == PlayerState.stopped) {
-      final error = stateError;
-      final bytes =
-          _bass.BASS_ChannelGetPosition(_fstream!, BASS.BASS_POS_BYTE);
-      final end = _bass.BASS_ChannelGetLength(_fstream!, BASS.BASS_POS_BYTE);
-      final completed =
-          error == 0 && (_endSignalled || (end > 0 && bytes >= end));
-      _positionUpdater.stop();
-      _wantPlaying = false;
-      _publishState(completed ? PlayerState.completed : PlayerState.stopped);
-      if (!completed) {
-        _diagnose(
-            '[playback stopped unexpectedly] error=$error; position=$bytes; length=$end');
-      }
+      _handleStopped(stateError);
     } else {
+      _pendingEndTicks = 0;
+      if (state == PlayerState.pausedDevice) _deviceFailed = true;
+      if (state == PlayerState.playing &&
+          _publishedState == PlayerState.pausedDevice) {
+        _deviceFailed = false;
+      }
       _publishState(state);
       if (state == PlayerState.playing) {
         _recoveryAttempts = 0;
@@ -616,8 +640,14 @@ class BassPlayer implements OutputModeOperations {
     const flags =
         BASS.BASS_UNICODE | BASS.BASS_SAMPLE_FLOAT | BASS.BASS_ASYNCFILE;
     final clock = Stopwatch()..start();
-    final result = await preparer.open(path,
-        flags | (decode ? BASS.BASS_STREAM_DECODE : 0), _bass.BASS_GetDevice());
+    final slow = Timer(const Duration(seconds: 3), () {
+      _diagnose('[audio source background] still waiting; request=$request; '
+          'latest=$_sourceRequest; closing=$_closed');
+    });
+    final result = await preparer
+        .open(path, flags | (decode ? BASS.BASS_STREAM_DECODE : 0),
+            _bass.BASS_GetDevice())
+        .whenComplete(slow.cancel);
     if (result == null) return false;
     final (handle, error) = result;
     if (_closed || request != _sourceRequest) {
@@ -652,6 +682,8 @@ class BassPlayer implements OutputModeOperations {
     _isDecodeStream = decode;
     _fPath = path;
     _endSignalled = false;
+    _deviceFailed = false;
+    _pendingEndTicks = 0;
     _health.reset();
     _publishedState = null;
     _watchNativeEvents(handle);
@@ -735,9 +767,7 @@ class BassPlayer implements OutputModeOperations {
         _exclusiveFailureReasonForBassError(_bass.BASS_ErrorGetCode()),
       );
     }
-    _playerStateStreamController.add(playerState);
-    _health.reset();
-    _positionUpdater.start();
+    _beginProgress();
   }
 
   void _startWasapiExclusive() {
@@ -772,7 +802,6 @@ class BassPlayer implements OutputModeOperations {
   /// do nothing if [setSource] hasn't been called
   void start({bool retryDevice = true}) {
     if (_fstream == null) return;
-    _wantPlaying = true;
     lastOutputModeFailure = null;
 
     if (wasapiExclusive) {
@@ -808,12 +837,22 @@ class BassPlayer implements OutputModeOperations {
       }
     }
 
-    _playerStateStreamController.add(playerState);
+    _beginProgress();
+  }
+
+  void _beginProgress() {
+    _wantPlaying = true;
+    _endSignalled = false;
+    _pendingEndTicks = 0;
+    _deviceFailed = false;
+    _publishedState = null;
+    _publishState(playerState);
     _health.reset();
     _positionUpdater.start();
   }
 
   void stopProgressUpdates() {
+    _pendingEndTicks = 0;
     _wantPlaying = false;
     _positionUpdater.stop();
   }
@@ -861,6 +900,7 @@ class BassPlayer implements OutputModeOperations {
     if (_fstream == null) return;
     _health.reset();
     _endSignalled = false;
+    _pendingEndTicks = 0;
 
     if (_bass.BASS_ChannelSetPosition(
           _fstream!,

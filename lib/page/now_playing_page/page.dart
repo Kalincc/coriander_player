@@ -54,28 +54,8 @@ class NowPlayingPage extends StatefulWidget {
 class _NowPlayingPageState extends State<NowPlayingPage> {
   final playbackService = PlayService.instance.playbackService;
   final _spectrumCover = SpectrumCoverGeometry();
-  ImageProvider<Object>? nowPlayingCover;
-
-  void updateCover() {
-    playbackService.nowPlaying?.cover.then((cover) {
-      if (mounted) {
-        setState(() {
-          nowPlayingCover = cover;
-        });
-      }
-    });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    playbackService.addListener(updateCover);
-    updateCover();
-  }
-
   @override
   void dispose() {
-    playbackService.removeListener(updateCover);
     _spectrumCover.dispose();
     super.dispose();
   }
@@ -83,7 +63,6 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final brightness = theme.brightness;
     final scheme = theme.colorScheme;
     final spectrum = AppPreference.instance.nowPlayingPagePref.spectrum;
 
@@ -133,27 +112,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
               positions: playbackService.positionStream,
               playerStates: playbackService.playerStateStream,
               readSpectrum: playbackService.readSharedSpectrum,
-              fallback: nowPlayingCover == null
-                  ? const SizedBox.shrink()
-                  : Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image(
-                          image: nowPlayingCover!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                        ),
-                        ColoredBox(
-                          color: brightness == Brightness.dark
-                              ? Colors.black45
-                              : Colors.white54,
-                        ),
-                        BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 250, sigmaY: 250),
-                          child: const ColoredBox(color: Colors.transparent),
-                        ),
-                      ],
-                    ),
+              fallback: _CoverBackground(playbackService),
             ),
             ChangeNotifierProvider.value(
               value: playbackService,
@@ -172,6 +131,45 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
           ],
         );
       }),
+    );
+  }
+}
+
+/// Mounted only while the spectrum is off or exclusive playback is active.
+/// Keep the expensive blur independent of the slider, lyrics and cover motion.
+class _CoverBackground extends StatelessWidget {
+  const _CoverBackground(this.playback);
+  final PlaybackService playback;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return ListenableBuilder(
+      listenable: playback,
+      builder: (context, _) => FutureBuilder<ImageProvider?>(
+        future: playback.nowPlaying?.cover,
+        builder: (context, snapshot) {
+          final image = snapshot.data;
+          if (image == null || playback.nowPlaying == null) {
+            return const SizedBox.shrink();
+          }
+          return RepaintBoundary(
+            child: ClipRect(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(
+                    sigmaX: 250, sigmaY: 250, tileMode: TileMode.clamp),
+                child: Stack(fit: StackFit.expand, children: [
+                  Image(
+                      image: image,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                  ColoredBox(color: dark ? Colors.black45 : Colors.white54),
+                ]),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -518,6 +516,13 @@ class _NowPlayingSlider extends StatefulWidget {
 
 class _NowPlayingSliderState extends State<_NowPlayingSlider> {
   final dragPosition = ValueNotifier(0.0);
+
+  @override
+  void dispose() {
+    dragPosition.dispose();
+    super.dispose();
+  }
+
   bool isDragging = false;
   @override
   Widget build(BuildContext context) {
@@ -605,18 +610,13 @@ class _NowPlayingSliderState extends State<_NowPlayingSlider> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              StreamBuilder(
-                stream: playbackService.positionStream,
-                initialData: playbackService.position,
-                builder: (context, snapshot) {
-                  final pos = snapshot.data!;
-                  return Text(
-                    Duration(
-                      milliseconds: (pos * 1000).toInt(),
-                    ).toStringHMMSS(),
-                    style: TextStyle(color: scheme.onSecondaryContainer),
-                  );
-                },
+              StreamBuilder<int>(
+                stream: playbackService.elapsedSeconds,
+                initialData: playbackService.position.floor(),
+                builder: (context, snapshot) => Text(
+                  Duration(seconds: snapshot.requireData).toStringHMMSS(),
+                  style: TextStyle(color: scheme.onSecondaryContainer),
+                ),
               ),
               Text(
                 Duration(
@@ -721,10 +721,16 @@ class __NowPlayingInfoState extends State<_NowPlayingInfo> {
                                 exclusive: playbackService.wasapiExclusive,
                                 states: playbackService.playerStateStream,
                                 initialState: playbackService.playerState,
-                                child: Image(
-                                  image: snapshot.data!,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => placeholder,
+                                child: ValueListenableBuilder(
+                                  valueListenable: AppPreference
+                                      .instance.nowPlayingPagePref.coverMotion,
+                                  builder: (context, mode, _) => Image(
+                                    image: snapshot.data!,
+                                    fit: mode == CoverMotion.still
+                                        ? BoxFit.contain
+                                        : BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => placeholder,
+                                  ),
                                 )),
                         _ => loadingWidget,
                       },

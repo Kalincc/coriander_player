@@ -115,6 +115,16 @@ class LyricService extends ChangeNotifier {
     bool forceEmit = false,
   }) {
     final lyricPosition = lyricClockPosition(audioPosition, lyricOffset);
+    // Most ticks stay on the same line. Fall back to binary search on a
+    // boundary or backward seek, including lines with duplicate timestamps.
+    if (!forceEmit &&
+        _currentLyricLine >= 0 &&
+        _currentLyricLine < lyric.lines.length &&
+        lyric.lines[_currentLyricLine].start <= lyricPosition &&
+        (_currentLyricLine + 1 == lyric.lines.length ||
+            lyric.lines[_currentLyricLine + 1].start > lyricPosition)) {
+      return;
+    }
     var low = 0;
     var high = lyric.lines.length;
     while (low < high) {

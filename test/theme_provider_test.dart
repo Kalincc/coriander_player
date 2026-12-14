@@ -16,6 +16,8 @@ void main() {
       reads++;
       return ready.future;
     });
+    var updates = 0;
+    theme.addListener(() => updates++);
     final image = MemoryImage(Uint8List(0));
     final first = theme.applyThemeFromImage(image);
     final second = theme.applyThemeFromImage(image);
@@ -23,6 +25,7 @@ void main() {
     await Future.wait([first, second]);
     await theme.applyThemeFromImage(image);
     expect(reads, 1);
+    expect(updates, 1);
     expect(theme.lightScheme,
         ColorScheme.fromSeed(seedColor: const Color(0xffff0000)));
     expect(

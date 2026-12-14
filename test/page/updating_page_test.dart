@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:coriander_player/page/updating_page.dart';
@@ -26,6 +27,29 @@ void main() {
     ]);
   });
 
+  test('history can load alongside search without leaving startup early',
+      () async {
+    final index = Completer<void>();
+    var historyStarted = false;
+    var finished = false;
+    final loader = LibraryStartupLoader(
+      reloadLibrary: () async {},
+      loadPlaylists: () async {},
+      loadLyricSources: () async {},
+      loadLyricIndex: () => index.future,
+      loadPlaybackHistory: () async {
+        historyStarted = true;
+      },
+    );
+    final loading = loader.load().then((_) => finished = true);
+    await Future<void>.delayed(Duration.zero);
+    expect(historyStarted, isTrue);
+    expect(finished, isFalse);
+    index.complete();
+    await loading;
+    expect(finished, isTrue);
+  });
+
   testWidgets('corrupt library index remains visible as a startup error',
       (tester) async {
     var completed = false;
@@ -47,5 +71,4 @@ void main() {
     expect(find.textContaining('bad index'), findsOneWidget);
     expect(completed, isFalse);
   });
-
 }

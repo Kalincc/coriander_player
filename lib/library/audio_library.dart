@@ -24,6 +24,8 @@ class AudioLibraryScope extends InheritedNotifier<ValueNotifier<int>> {
 
 /// from index.json
 class AudioLibrary {
+  static void trimArtworkCache() => _artworkCache.trim();
+
   List<AudioFolder> folders;
   final List<String> scanRoots;
 
@@ -479,7 +481,7 @@ class Audio {
     );
   }
 
-  /// 共享最近 256 个尺寸/文件版本的 Future，避免每首歌永久持有封面。
+  /// 按条数和字节数限制封面缓存，避免每首歌永久持有封面。
   Future<ImageProvider?> get cover => _getResizedPic(width: 48, height: 48);
 
   void prioritizeArtwork() => _artworkCache.prioritize(path);

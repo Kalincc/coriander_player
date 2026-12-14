@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:coriander_player/library/artwork_cache.dart';
 import 'package:flutter/painting.dart';
@@ -14,6 +15,52 @@ Future<ImageProvider?> request(ArtworkCache cache, String path,
         height: width);
 
 void main() {
+  test('encoded byte budget uses LRU and skips oversized backing buffers',
+      () async {
+    final cache = ArtworkCache(
+        maxBytes: 10,
+        load: (path, _, __) async => MemoryImage(path == 'huge'
+            ? Uint8List.view(Uint8List(20).buffer, 0, 1)
+            : Uint8List(5)));
+    final first = request(cache, 'first');
+    await first;
+    final second = request(cache, 'second');
+    await second;
+    expect(request(cache, 'first'), same(first));
+    await request(cache, 'third');
+    expect(cache.cachedBytes, 10);
+    final huge = request(cache, 'huge');
+    expect(await huge, isA<MemoryImage>());
+    expect(request(cache, 'huge'), isNot(same(huge)));
+    expect(request(cache, 'first'), same(first));
+    expect(request(cache, 'second'), isNot(same(second)));
+    cache.clear();
+    expect(cache.cachedBytes, 0);
+  });
+
+  test('trim keeps in-flight callers and stale completions do not refill cache',
+      () async {
+    final gates = <Completer<ImageProvider?>>[];
+    final cache = ArtworkCache(load: (_, __, ___) {
+      final gate = Completer<ImageProvider?>();
+      gates.add(gate);
+      return gate.future;
+    });
+    final stale = request(cache, 'a');
+    cache.clear();
+    final fresh = request(cache, 'a');
+    gates.first.complete(MemoryImage(Uint8List(20)));
+    await stale;
+    expect(cache.cachedBytes, 0);
+    cache.trim();
+    expect(request(cache, 'a'), same(fresh));
+    gates.last.complete(MemoryImage(Uint8List(5)));
+    await fresh;
+    expect(cache.cachedBytes, 5);
+    cache.trim();
+    expect(cache.cachedBytes, 0);
+  });
+
   test(
       'current artwork overtakes queued browsing requests without extra decoders',
       () async {

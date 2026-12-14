@@ -77,21 +77,25 @@ class PlaybackHistoryService extends ChangeNotifier {
     final available = {
       for (final audio in library) audioPathKey(audio.path): audio
     };
-    final retained = _retainRecent(
-      _events
-          .where((event) =>
-              !removeMissing || available.containsKey(audioPathKey(event.path)))
-          .map((event) {
-        final current = available[audioPathKey(event.path)];
-        if (current == null || event.path == current.path) return event;
-        return PlaybackHistoryEvent(
-          path: current.path,
-          startedAt: event.startedAt,
-          listened: event.listened,
-          qualified: event.qualified,
-        );
-      }),
-    );
+    // A year of listens often repeats the same path. Resolve each spelling
+    // once per reconciliation, without keeping a second permanent index.
+    final resolved = <String, Audio?>{};
+    final cutoff = _oneYearBefore(_now());
+    final retained = <PlaybackHistoryEvent>[];
+    for (final event in _events) {
+      if (event.startedAt.isBefore(cutoff)) continue;
+      final current = resolved.putIfAbsent(
+          event.path, () => available[audioPathKey(event.path)]);
+      if (current == null && removeMissing) continue;
+      retained.add(current == null || event.path == current.path
+          ? event
+          : PlaybackHistoryEvent(
+              path: current.path,
+              startedAt: event.startedAt,
+              listened: event.listened,
+              qualified: event.qualified,
+            ));
+    }
     final eventsChanged = !_sameEvents(_events, retained);
     final session = _session;
     final currentAudio =
