@@ -1,4 +1,4 @@
-const currentReleaseVersion = '1.5.1-kalin.21';
+const currentReleaseVersion = '1.5.1-kalin.22';
 const releaseRepositoryOwner = 'Kalincc';
 const releaseRepositoryName = 'coriander_player';
 const releaseRepositoryUrl =

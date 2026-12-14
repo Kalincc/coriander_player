@@ -67,6 +67,10 @@ class DesktopLyricService extends ChangeNotifier {
 
   Future<Process?> desktopLyric = Future.value(null);
   StreamSubscription? _desktopLyricSubscription;
+  StreamSubscription? _stderrSubscription;
+  bool _closed = false;
+  Future<Process?>? _terminatingProcess;
+  Future<void>? _stopping;
   late DesktopLyricMessageQueue _messageQueue;
   int _processGeneration = 0;
 
@@ -125,7 +129,13 @@ class DesktopLyricService extends ChangeNotifier {
   }
 
   Future<void> startDesktopLyric() async {
+    if (_closed) return;
+    if (_terminatingProcess != null) {
+      await killDesktopLyric(rethrowOnError: true);
+    }
+    if (_closed) return;
     _processGeneration += 1;
+    final generation = _processGeneration;
     _resetMessageQueue();
 
     final desktopLyricPath = path.join(
@@ -151,8 +161,13 @@ class DesktopLyricService extends ChangeNotifier {
     ]);
 
     final process = await desktopLyric;
+    if (_closed || generation != _processGeneration) {
+      process?.kill();
+      return;
+    }
 
-    process?.stderr.transform(utf8.decoder).listen((event) {
+    _stderrSubscription =
+        process?.stderr.transform(utf8.decoder).listen((event) {
       LOGGER.e("[desktop lyric] $event");
     });
 
@@ -203,22 +218,40 @@ class DesktopLyricService extends ChangeNotifier {
     });
   }
 
-  void killDesktopLyric() {
-    final process = desktopLyric;
+  Future<void> killDesktopLyric({bool rethrowOnError = false}) {
+    final stopping =
+        _stopping ??= _stopProcess().whenComplete(() => _stopping = null);
+    if (rethrowOnError) return stopping;
+    return stopping.catchError((Object error, StackTrace trace) {
+      LOGGER.e(error, stackTrace: trace);
+    });
+  }
+
+  Future<void> _stopProcess() async {
+    final process = _terminatingProcess ?? desktopLyric;
+    _terminatingProcess = process;
     _processGeneration += 1;
     desktopLyric = Future.value(null);
     _resetMessageQueue();
 
-    process.then((value) {
-      value?.kill();
+    final stdoutSubscription = _desktopLyricSubscription;
+    final stderrSubscription = _stderrSubscription;
+    _desktopLyricSubscription = null;
+    _stderrSubscription = null;
+    final value = await process.timeout(const Duration(seconds: 1));
+    value?.kill();
+    await Future.wait([
+      if (stdoutSubscription != null) stdoutSubscription.cancel(),
+      if (stderrSubscription != null) stderrSubscription.cancel(),
+    ]);
+    await value?.exitCode.timeout(const Duration(seconds: 1));
+    _terminatingProcess = null;
+    if (!_closed) notifyListeners();
+  }
 
-      _desktopLyricSubscription?.cancel();
-      _desktopLyricSubscription = null;
-
-      notifyListeners();
-    }).catchError((err, trace) {
-      LOGGER.e(err, stackTrace: trace);
-    });
+  Future<void> close() async {
+    _closed = true;
+    await killDesktopLyric(rethrowOnError: true);
   }
 
   void sendUnlockMessage() {

@@ -15,6 +15,54 @@ Future<ImageProvider?> request(ArtworkCache cache, String path,
 
 void main() {
   test(
+      'current artwork overtakes queued browsing requests without extra decoders',
+      () async {
+    final gates = <String, Completer<ImageProvider?>>{};
+    final order = <String>[];
+    final cache = ArtworkCache(
+        maxConcurrentLoads: 1,
+        load: (path, _, __) {
+          order.add(path);
+          return (gates[path] = Completer<ImageProvider?>()).future;
+        });
+    final first = request(cache, 'first.flac');
+    final browsing = request(cache, 'browse.flac');
+    final current = request(cache, 'current.flac');
+    cache.prioritize('current.flac');
+    gates['first.flac']!.complete(null);
+    await first;
+    expect(order, ['first.flac', 'current.flac']);
+    gates['current.flac']!.complete(null);
+    await current;
+    gates['browse.flac']!.complete(null);
+    await browsing;
+  });
+
+  test('old queued requests are bounded and clearing never starts stale work',
+      () async {
+    final running = Completer<ImageProvider?>();
+    final order = <String>[];
+    final cache = ArtworkCache(
+        maxConcurrentLoads: 1,
+        maxQueuedLoads: 2,
+        load: (path, _, __) {
+          order.add(path);
+          return running.future;
+        });
+    final first = request(cache, 'running.flac');
+    final old = request(cache, 'old.flac');
+    final middle = request(cache, 'middle.flac');
+    final newest = request(cache, 'new.flac');
+    expect(await old, isNull);
+    cache.clear();
+    expect(await middle, isNull);
+    expect(await newest, isNull);
+    running.complete(null);
+    await first;
+    expect(order, ['running.flac']);
+  });
+
+  test(
       'distinct covers have bounded decoding and pending reads stay deduplicated',
       () async {
     final gates = <Completer<ImageProvider?>>[];

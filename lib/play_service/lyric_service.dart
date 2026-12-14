@@ -75,6 +75,7 @@ class LyricService extends ChangeNotifier {
   int _currentLyricLine = -1;
   int _lyricGeneration = 0;
   bool _disposed = false;
+  Lyric? _resolvedLyric;
 
   late final StreamController<int> _lyricLineStreamController =
       StreamController.broadcast(onListen: () {
@@ -103,18 +104,9 @@ class LyricService extends ChangeNotifier {
   }
 
   void _handlePositionChanged(double position) {
-    final generation = _lyricGeneration;
-    final lyricFuture = currLyricFuture;
-    lyricFuture.then((lyric) {
-      if (_disposed ||
-          generation != _lyricGeneration ||
-          lyric == null ||
-          lyric.lines.isEmpty) {
-        return;
-      }
-
-      _updateCurrentLyricAt(_durationFromSeconds(position), lyric);
-    });
+    final lyric = _resolvedLyric;
+    if (_disposed || lyric == null || lyric.lines.isEmpty) return;
+    _updateCurrentLyricAt(_durationFromSeconds(position), lyric);
   }
 
   void _updateCurrentLyricAt(
@@ -123,8 +115,17 @@ class LyricService extends ChangeNotifier {
     bool forceEmit = false,
   }) {
     final lyricPosition = lyricClockPosition(audioPosition, lyricOffset);
-    final next = lyric.lines.indexWhere((line) => line.start > lyricPosition);
-    _nextLyricLine = next == -1 ? lyric.lines.length : next;
+    var low = 0;
+    var high = lyric.lines.length;
+    while (low < high) {
+      final middle = (low + high) ~/ 2;
+      if (lyric.lines[middle].start <= lyricPosition) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    _nextLyricLine = low;
 
     final currentLine = max(_nextLyricLine - 1, 0);
     if (!forceEmit && currentLine == _currentLyricLine) return;
@@ -132,7 +133,7 @@ class LyricService extends ChangeNotifier {
   }
 
   void _handlePreferenceChanged() {
-    refreshCurrentLyric();
+    if (_resolvedLyric != null) refreshCurrentLyric();
   }
 
   void _emitLyricLine(int index, Lyric lyric) {
@@ -163,6 +164,7 @@ class LyricService extends ChangeNotifier {
   /// 1. 如果没有指定来源，按照现在的方式寻找歌词（本地优先或在线优先）
   /// 2. 如果指定来源，按照指定的来源获取
   void updateLyric() {
+    if (_disposed) return;
     final nowPlaying = _getNowPlaying();
     if (nowPlaying == null) return;
 
@@ -187,6 +189,7 @@ class LyricService extends ChangeNotifier {
   }
 
   void useLocalLyric({Audio? forAudio}) {
+    if (_disposed) return;
     if (!_canApplyTo(forAudio)) return;
     final nowPlaying = _getNowPlaying();
     if (nowPlaying == null) return;
@@ -194,6 +197,7 @@ class LyricService extends ChangeNotifier {
   }
 
   void useOnlineLyric() {
+    if (_disposed) return;
     final nowPlaying = _getNowPlaying();
     if (nowPlaying == null) return;
 
@@ -201,6 +205,7 @@ class LyricService extends ChangeNotifier {
   }
 
   void useSpecificLyric(Lyric lyric, {Audio? forAudio}) {
+    if (_disposed) return;
     if (!_canApplyTo(forAudio)) return;
     _replaceLyric(Future.value(lyric));
   }
@@ -214,12 +219,16 @@ class LyricService extends ChangeNotifier {
   }
 
   void _replaceLyric(Future<Lyric?> next) {
+    if (_disposed) return;
     final generation = ++_lyricGeneration;
+    _resolvedLyric = null;
+    _currentLyricLine = -1;
     currLyricFuture.ignore();
     currLyricFuture = next;
     _nowPlayingPagePreference.bindAudioPath(_getNowPlaying()?.path);
-    currLyricFuture.then((_) {
+    currLyricFuture.then((lyric) {
       if (_disposed || generation != _lyricGeneration) return;
+      _resolvedLyric = lyric;
       refreshCurrentLyric();
     }, onError: (Object _, StackTrace __) {});
     notifyListeners();

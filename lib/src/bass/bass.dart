@@ -2,6 +2,13 @@
 // ignore_for_file: type=lint, unused_field, unused_element
 import 'dart:ffi' as ffi;
 
+typedef BassSyncProc = ffi.Void Function(
+    ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Pointer<ffi.Void>);
+
+const int BASS_SYNC_END = 2;
+const int BASS_SYNC_STALL = 6;
+const int BASS_SYNC_DEV_FAIL = 14;
+
 const int BASS_ERROR_UNKNOWN = -1;
 
 const int BASS_ERROR_NOTAUDIO = 17;
@@ -113,6 +120,39 @@ class Bass {
       ffi.Pointer<T> Function<T extends ffi.NativeType>(String symbolName)
           lookup)
       : _lookup = lookup;
+
+  int BASS_GetDevice() => _getDevice();
+  late final _getDevice =
+      _lookup<ffi.NativeFunction<ffi.Uint32 Function()>>('BASS_GetDevice')
+          .asFunction<int Function()>();
+  int BASS_SetDevice(int device) => _setDevice(device);
+  late final _setDevice =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Uint32)>>(
+              'BASS_SetDevice')
+          .asFunction<int Function(int)>();
+
+  int BASS_ChannelSetSync(
+          int channel,
+          int type,
+          int param,
+          ffi.Pointer<ffi.NativeFunction<BassSyncProc>> callback,
+          ffi.Pointer<ffi.Void> user) =>
+      _setSync(channel, type, param, callback, user);
+  late final _setSync = _lookup<
+          ffi.NativeFunction<
+              ffi.Uint32 Function(
+                  ffi.Uint32,
+                  ffi.Uint32,
+                  ffi.Uint64,
+                  ffi.Pointer<ffi.NativeFunction<BassSyncProc>>,
+                  ffi.Pointer<ffi.Void>)>>('BASS_ChannelSetSync')
+      .asFunction<
+          int Function(
+              int,
+              int,
+              int,
+              ffi.Pointer<ffi.NativeFunction<BassSyncProc>>,
+              ffi.Pointer<ffi.Void>)>();
 
   double BASS_GetCPU() => _BASS_GetCPU();
   late final _BASS_GetCPU =

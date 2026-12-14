@@ -7,6 +7,9 @@ import 'package:coriander_player/play_service/desktop_lyric_service.dart';
 import 'package:coriander_player/play_service/lyric_service.dart';
 import 'package:coriander_player/play_service/playback_history_service.dart';
 import 'package:coriander_player/play_service/playback_service.dart';
+import 'package:coriander_player/src/bass/bass_player.dart';
+import 'package:coriander_player/src/rust/api/smtc_flutter.dart';
+import 'package:coriander_player/theme_provider.dart';
 
 class PlaybackDataInitializer {
   PlaybackDataInitializer({
@@ -34,9 +37,31 @@ class PlaybackDataReconciler {
 }
 
 class PlayService {
-  late final playbackService = PlaybackService(this);
-  late final lyricService = LyricService(this);
-  late final desktopLyricService = DesktopLyricService(this);
+  PlaybackService? _playbackService;
+  LyricService? _lyricService;
+  DesktopLyricService? _desktopLyricService;
+  bool _closed = false;
+  PlaybackService get playbackService {
+    if (_closed && _playbackService == null) {
+      throw StateError('Player is closed');
+    }
+    return _playbackService ??= PlaybackService(this);
+  }
+
+  LyricService get lyricService {
+    if (_closed && _lyricService == null) {
+      throw StateError('Player is closed');
+    }
+    return _lyricService ??= LyricService(this);
+  }
+
+  DesktopLyricService get desktopLyricService {
+    if (_closed && _desktopLyricService == null) {
+      throw StateError('Player is closed');
+    }
+    return _desktopLyricService ??= DesktopLyricService(this);
+  }
+
   late final Future<PlaybackHistoryService> _playbackHistoryService =
       _createPlaybackHistoryService();
 
@@ -46,6 +71,13 @@ class PlayService {
 
   PlayService._();
 
+  PlayService.forTesting({BassPlayer? player, SmtcFlutter? media}) {
+    assert((player == null) == (media == null));
+    if (player != null) {
+      _playbackService = PlaybackService(this, player: player, media: media);
+    }
+  }
+
   static PlayService? _instance;
   static PlayService get instance {
     _instance ??= PlayService._();
@@ -53,12 +85,15 @@ class PlayService {
   }
 
   Future<void> loadPlaybackHistory() async {
+    if (_closed) return;
     final historyService = await _playbackHistoryService;
+    if (_closed) return;
     await historyService.load();
     await historyService.reconcileLibrary(
       AudioLibrary.instance.audioCollection,
       removeMissing: false,
     );
+    if (_closed) return;
     _loadedPlaybackHistoryService = historyService;
     playbackService.attachHistory(historyService);
   }
@@ -67,11 +102,14 @@ class PlayService {
     await PlaybackDataInitializer(
       loadHistory: loadPlaybackHistory,
     ).initialize(library);
-    ApplicationShutdown.production().markUserStateLoaded();
+    if (!_closed) {
+      ApplicationShutdown.production().markUserStateLoaded();
+    }
   }
 
   Future<void> reconcilePlaybackData(Iterable<Audio> library,
       {bool removeMissing = true}) async {
+    if (_closed) return;
     final snapshot = List<Audio>.from(library);
     if (_loadedPlaybackHistoryService == null) {
       await initializePlaybackData(snapshot);
@@ -84,6 +122,7 @@ class PlayService {
       ).reconcile(snapshot);
     }
     await reconcilePlaylistAudios(snapshot, removeMissing: removeMissing);
+    if (_closed) return;
     playbackService.reconcileLibrary(AudioLibrary.instance);
   }
 
@@ -92,8 +131,16 @@ class PlayService {
     return PlaybackHistoryService(store: LocalJsonStore(directory));
   }
 
-  void close() {
-    desktopLyricService.killDesktopLyric();
-    playbackService.close();
+  Future<void> close() async {
+    _closed = true;
+    ThemeProvider.cancelPending();
+    if (!_lyricDisposed) {
+      _lyricService?.dispose();
+      _lyricDisposed = true;
+    }
+    await _desktopLyricService?.close();
+    await _playbackService?.close();
   }
+
+  bool _lyricDisposed = false;
 }

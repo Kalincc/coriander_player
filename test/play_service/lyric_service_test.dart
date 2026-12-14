@@ -9,7 +9,46 @@ import 'package:coriander_player/src/rust/frb_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  setUpAll(() => RustLib.initMock(api: _TestRustLibApi()));
+  final api = _TestRustLibApi();
+  setUpAll(() => RustLib.initMock(api: api));
+  test('slow lyrics emit the current line once instead of replaying old ticks',
+      () async {
+    final pending = Completer<String?>();
+    api.lyrics = pending.future;
+    final delegate = _ImmediateLyricDelegate()
+      ..audio = _audio('D:/Music/slow.flac');
+    final service = LyricService.withDelegate(delegate);
+    final lines = <String>[];
+    delegate.onLine = (line) => lines.add((line as UnsyncLyricLine).content);
+    service.useLocalLyric();
+    for (var i = 0; i < 100; i++) {
+      delegate.tick(i / 4);
+    }
+    await Future<void>.delayed(Duration.zero);
+    pending.complete('[00:00]zero\n[00:10]ten\n[00:20]twenty');
+    await service.currLyricFuture;
+    await Future<void>.delayed(Duration.zero);
+    expect(lines, ['twenty']);
+    service.dispose();
+    delegate.tick(0);
+    await delegate.close();
+  });
+
+  test('disposing during lyric loading prevents later native position access',
+      () async {
+    final pending = Completer<String?>();
+    api.lyrics = pending.future;
+    final delegate = _ImmediateLyricDelegate()
+      ..audio = _audio('D:/Music/closing.flac');
+    final service = LyricService.withDelegate(delegate);
+    service.useLocalLyric();
+    service.dispose();
+    delegate.closed = true;
+    pending.complete('[00:00]closed');
+    await service.currLyricFuture;
+    await Future<void>.delayed(Duration.zero);
+    await delegate.close();
+  });
   test('a selection from an old song cannot replace the current lyric',
       () async {
     final delegate = _ImmediateLyricDelegate();
@@ -117,8 +156,18 @@ class _DeferredLyricDelegate implements LyricServiceDelegate {
   Audio? get nowPlaying => audio;
   Audio? audio;
 
+  double currentPosition = 0;
+  bool closed = false;
   @override
-  double get position => 0;
+  double get position {
+    if (closed) throw StateError('native resources already released');
+    return currentPosition;
+  }
+
+  void tick(double value) {
+    currentPosition = value;
+    _positionController.add(value);
+  }
 
   @override
   Stream<double> get positionStream => _positionController.stream;
@@ -134,8 +183,12 @@ class _ImmediateLyricDelegate extends _DeferredLyricDelegate {
 }
 
 class _TestRustLibApi implements RustLibApi {
+  Future<String?> lyrics = Future.value(null);
   @override
   dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName == #crateApiTagReaderGetLyricFromPath) {
+      return lyrics;
+    }
     if (invocation.memberName ==
         #crateApiSystemThemeSystemThemeGetSystemTheme) {
       return const SystemTheme(fore: (255, 0, 0, 0), accent: (255, 0, 0, 0));

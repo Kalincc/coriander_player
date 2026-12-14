@@ -482,6 +482,8 @@ class Audio {
   /// 共享最近 256 个尺寸/文件版本的 Future，避免每首歌永久持有封面。
   Future<ImageProvider?> get cover => _getResizedPic(width: 48, height: 48);
 
+  void prioritizeArtwork() => _artworkCache.prioritize(path);
+
   /// 200 * 200
   Future<ImageProvider?> get mediumCover =>
       _getResizedPic(width: 200, height: 200);

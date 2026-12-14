@@ -4,6 +4,7 @@
 
 #include "flutter_window.h"
 #include "utils.h"
+#include "shutdown_timings.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -43,6 +44,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Clear the controller via OnDestroy before its destructor can reenter the
   // window procedure with an already-destroyed view, and before COM teardown.
   window.Destroy();
+  const auto destroyed = GetTickCount64();
   ::CoUninitialize();
+  const auto com_closed = GetTickCount64();
+  WriteShutdownTimings(window.shutdown_milliseconds(), com_closed - destroyed);
   return EXIT_SUCCESS;
 }

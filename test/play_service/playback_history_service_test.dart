@@ -24,6 +24,45 @@ Audio makeAudio(String path, {int duration = 180}) => Audio(
     );
 
 void main() {
+  test('pending history writes coalesce and unchanged flushes do no disk work',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('history-coalesce-');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = _CountingStore(dir);
+    final service = PlaybackHistoryService(store: store);
+    await service.load();
+    final pending = <Future<void>>[];
+    for (var i = 0; i < 20; i++) {
+      service.startSession(makeAudio('song-$i.flac'));
+      service.recordPosition(const Duration(seconds: 30));
+      pending.add(service.endSession());
+    }
+    expect(store.snapshots, hasLength(1));
+    store.gate.complete();
+    await Future.wait(pending);
+    expect(store.snapshots, hasLength(2));
+    expect((store.snapshots.last as Map)['events'], hasLength(20));
+    await service.endSession(flush: true);
+    await service.endSession(flush: true);
+    expect(store.snapshots, hasLength(2));
+  });
+
+  test('a failed history write stays dirty and flush retries the same events',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('history-retry-');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = _CountingStore(dir)..fail = true;
+    final service = PlaybackHistoryService(store: store);
+    await service.load();
+    service.startSession(makeAudio('retry.flac'));
+    service.recordPosition(const Duration(seconds: 30));
+    await expectLater(service.endSession(), throwsStateError);
+    store.fail = false;
+    store.gate.complete();
+    await service.endSession(flush: true);
+    expect((store.snapshots.last as Map)['events'], hasLength(1));
+    expect(store.snapshots, hasLength(2));
+  });
   late Directory directory;
   late DateTime now;
   late PlaybackHistoryService history;
@@ -277,4 +316,17 @@ class _DelayedStore extends LocalJsonStore {
   }
 
   void allowWrite() => _writeGate.complete();
+}
+
+class _CountingStore extends LocalJsonStore {
+  _CountingStore(super.directory);
+  final gate = Completer<void>();
+  final snapshots = <Object>[];
+  bool fail = false;
+  @override
+  Future<void> writeAtomically(String fileName, Object value) async {
+    snapshots.add(value);
+    if (fail) throw StateError('disk unavailable');
+    if (snapshots.length == 1) await gate.future;
+  }
 }

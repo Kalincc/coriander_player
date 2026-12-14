@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:coriander_player/app_settings.dart';
@@ -34,5 +35,37 @@ class RuntimeDiagnosticLog {
       LOGGER.w('[runtime diagnostics] $error');
     }).whenComplete(() => _queued--);
     return _tail;
+  }
+}
+
+/// Records slow operations, including the synchronous work before a timer can run.
+class OperationTimings {
+  OperationTimings(this.name, {void Function(String)? report})
+      : _report = report ?? _record;
+
+  final String name;
+  final void Function(String) _report;
+  final _clock = Stopwatch()..start();
+  final stages = <String, int>{};
+
+  T time<T>(String stage, T Function() action) {
+    final watch = Stopwatch()..start();
+    try {
+      return action();
+    } finally {
+      stages[stage] = watch.elapsedMilliseconds;
+    }
+  }
+
+  void finish({bool failed = false, int slowMilliseconds = 100}) {
+    _clock.stop();
+    if (!failed && _clock.elapsedMilliseconds < slowMilliseconds) return;
+    _report('[$name] total=${_clock.elapsedMilliseconds}ms; '
+        'failed=$failed; stages=$stages');
+  }
+
+  static void _record(String message) {
+    LOGGER.w(message);
+    unawaited(RuntimeDiagnosticLog.instance.record(message));
   }
 }

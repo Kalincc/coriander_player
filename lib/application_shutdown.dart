@@ -48,7 +48,7 @@ class ApplicationShutdown with WindowListener {
   final Future<void> Function() saveLyricSources;
   final Future<void> Function() saveSettings;
   final Future<void> Function() savePreferences;
-  final void Function() closePlayback;
+  final FutureOr<void> Function() closePlayback;
   final Future<void> Function() unregisterHotkeys;
   final Future<void> Function() closeWindow;
   final Future<void> Function()? preparePlaybackShutdown;
@@ -61,6 +61,9 @@ class ApplicationShutdown with WindowListener {
   bool _playbackClosed = false;
   bool _hotkeysUnregistered = false;
   bool _userStateLoaded;
+  bool get isClosing => _exiting != null || _closing != null;
+  Stopwatch? _exitClock;
+  bool _stateSaved = false;
 
   void markUserStateLoaded() {
     _userStateLoaded = true;
@@ -83,7 +86,8 @@ class ApplicationShutdown with WindowListener {
       await exitNormally();
     } catch (error, stackTrace) {
       LOGGER.e(error, stackTrace: stackTrace);
-      showTextOnSnackBar('保存数据失败，播放器未退出。');
+      showTextOnSnackBar(
+          _stateSaved ? '服务尚未关闭完成，数据已保存，请稍后重试退出。' : '保存数据失败，播放器未退出。');
     }
   }
 
@@ -94,6 +98,7 @@ class ApplicationShutdown with WindowListener {
 
   Future<void> _saveUserState() async {
     _timings.clear();
+    _stateSaved = false;
     // Before startup finishes, empty globals must not overwrite saved data.
     if (!_userStateLoaded) return;
     if (preparePlaybackShutdown != null) {
@@ -107,6 +112,7 @@ class ApplicationShutdown with WindowListener {
       _timed('settings', saveSettings),
       _timed('preferences', savePreferences),
     ]);
+    _stateSaved = true;
   }
 
   Future<void> _timed(String stage, FutureOr<void> Function() action) async {
@@ -122,6 +128,7 @@ class ApplicationShutdown with WindowListener {
   Future<void> closeAfterUpdateHandoff() => _closing ??= _closeResources();
 
   Future<void> _closeResources() async {
+    _exitClock ??= Stopwatch()..start();
     try {
       await _saving;
       if (!_playbackClosed) {
@@ -133,7 +140,7 @@ class ApplicationShutdown with WindowListener {
         _hotkeysUnregistered = true;
       }
       await _writeTimings('ready to close');
-      await closeWindow();
+      await _timed('window request', closeWindow);
     } catch (_) {
       _closing = null;
       rethrow;
@@ -144,7 +151,8 @@ class ApplicationShutdown with WindowListener {
     if (recordDiagnostics == null) return;
     try {
       // Nonessential diagnostics may never turn an I/O fault into a long exit.
-      await recordDiagnostics!('[shutdown] $outcome; $_timings')
+      await recordDiagnostics!('[shutdown] $outcome; '
+              'elapsed=${_exitClock?.elapsedMilliseconds ?? 0}ms; $_timings')
           .timeout(const Duration(milliseconds: 100));
     } catch (error) {
       LOGGER.w('[shutdown diagnostics] $error');
@@ -154,12 +162,14 @@ class ApplicationShutdown with WindowListener {
   Future<void> exitNormally() => _closing ?? (_exiting ??= _exitNormally());
 
   Future<void> _exitNormally() async {
+    _exitClock = Stopwatch()..start();
     try {
       if (!_playbackClosed) await saveUserState();
       await closeAfterUpdateHandoff();
     } catch (_) {
       await _writeTimings('failed; window retained');
       _exiting = null;
+      _exitClock = null;
       rethrow;
     }
   }

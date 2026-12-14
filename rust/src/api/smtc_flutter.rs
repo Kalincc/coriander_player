@@ -1,9 +1,9 @@
-use std::time::Duration;
+use std::{sync::Mutex, time::Duration};
 
 use flutter_rust_bridge::frb;
 use windows::{
     core::HSTRING,
-    Foundation::{TimeSpan, TypedEventHandler},
+    Foundation::{EventRegistrationToken, TimeSpan, TypedEventHandler},
     Media::{
         MediaPlaybackStatus, MediaPlaybackType, Playback::MediaPlayer,
         SystemMediaTransportControls, SystemMediaTransportControlsButton,
@@ -24,6 +24,7 @@ use super::{logger::log_to_dart, tag_reader};
 pub struct SMTCFlutter {
     _smtc: SystemMediaTransportControls,
     _player: MediaPlayer,
+    _button_token: Mutex<Option<EventRegistrationToken>>,
 }
 
 pub enum SMTCControlEvent {
@@ -47,7 +48,8 @@ impl SMTCFlutter {
     }
 
     pub fn subscribe_to_control_events(&self, sink: StreamSink<SMTCControlEvent>) {
-        self._smtc
+        let token = self
+            ._smtc
             .ButtonPressed(&TypedEventHandler::<
                 SystemMediaTransportControls,
                 SystemMediaTransportControlsButtonPressedEventArgs,
@@ -60,11 +62,14 @@ impl SMTCFlutter {
                     SystemMediaTransportControlsButton::Previous => SMTCControlEvent::Previous,
                     _ => SMTCControlEvent::Unknown,
                 };
-                sink.add(event).unwrap();
+                let _ = sink.add(event);
 
                 Ok(())
             }))
             .unwrap();
+        if let Ok(mut saved) = self._button_token.lock() {
+            *saved = Some(token);
+        }
     }
 
     pub fn update_state(&self, state: SMTCState) {
@@ -100,7 +105,15 @@ impl SMTCFlutter {
     }
 
     pub fn close(self) {
-        self._player.Close().unwrap();
+        if let Ok(mut token) = self._button_token.lock() {
+            if let Some(token) = token.take() {
+                let _ = self._smtc.RemoveButtonPressed(token);
+            }
+        }
+        let _ = self._smtc.SetIsEnabled(false);
+        if let Err(error) = self._player.Close() {
+            log_to_dart(format!("fail to close system media: {error}"));
+        }
     }
 }
 
@@ -125,7 +138,11 @@ impl SMTCFlutter {
         let _smtc = _player.SystemMediaTransportControls()?;
         Self::_init_controls(&_smtc)?;
 
-        Ok(Self { _smtc, _player })
+        Ok(Self {
+            _smtc,
+            _player,
+            _button_token: Mutex::new(None),
+        })
     }
 
     fn _update_state(&self, state: SMTCState) -> Result<(), windows::core::Error> {

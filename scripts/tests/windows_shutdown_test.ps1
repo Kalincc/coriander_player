@@ -42,7 +42,7 @@ $sources = @(
     "$fixture\plugin_registrant.cpp"
 )
 $probe = Join-Path $work 'shutdown_probe.exe'
-$compileArguments = @('/nologo', '/std:c++17', '/EHsc', '/MD', '/O2', '/DUNICODE', '/D_UNICODE', '/DNOMINMAX')
+$compileArguments = @('/nologo', '/std:c++17', '/EHsc', '/MD', '/O2', '/W4', '/WX', '/wd4100', '/DUNICODE', '/D_UNICODE', '/DNOMINMAX')
 $compileArguments += $includeDirectories | ForEach-Object { '/I' + $_ }
 $compileArguments += $sources
 $compileArguments += @(('/Fe' + $probe), '/link', '/SUBSYSTEM:WINDOWS',
@@ -66,6 +66,7 @@ foreach ($mode in @('quit', 'close')) {
         $process.StartInfo.UseShellExecute = $false
         $process.StartInfo.CreateNoWindow = $true
         $process.StartInfo.WindowStyle = 'Hidden'
+        $process.StartInfo.EnvironmentVariables['CORIANDER_DIAGNOSTICS_DIR'] = $work
         $process.StartInfo.RedirectStandardOutput = $true
         $process.StartInfo.RedirectStandardError = $true
         $null = $process.Start()
@@ -85,6 +86,9 @@ foreach ($mode in @('quit', 'close')) {
         if ($elapsed -gt 2000) { throw "Native shutdown took $elapsed ms: $mode attempt $attempt" }
         $null = $stdout.GetAwaiter().GetResult()
         $null = $stderr.GetAwaiter().GetResult()
+        $nativeLog = Join-Path $work 'runtime_shutdown_native.log'
+        if (-not (Test-Path -LiteralPath $nativeLog)) { throw 'Native shutdown timing summary is missing.' }
+        Write-Output (Get-Content -LiteralPath $nativeLog -Raw).Trim()
         $process.Dispose()
         Write-Output "windows_shutdown_test: $mode $attempt PASS ($elapsed ms; exit 0)"
     }

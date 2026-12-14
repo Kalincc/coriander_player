@@ -2,12 +2,84 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:coriander_player/app_preference.dart';
+import 'package:coriander_player/page/now_playing_page/component/cover_motion.dart';
+import 'package:coriander_player/page/now_playing_page/component/lyric_view_controls.dart';
+import 'package:coriander_player/page/now_playing_page/page.dart';
 import 'package:coriander_player/page/now_playing_page/component/now_playing_spectrum.dart';
 import 'package:coriander_player/src/bass/bass_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('motion menu, pause, resume, stable ring and saved shape',
+      (tester) async {
+    final pref = NowPlayingPagePreference(
+        NowPlayingViewMode.onlyMain, LyricTextAlign.left, 22, 18);
+    addTearDown(pref.dispose);
+    final fixture = _SpectrumFixture();
+    addTearDown(fixture.dispose);
+    pref.spectrum.value = (style: SpectrumStyle.circle, particles: true);
+    const art = Key('art');
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Stack(
+                key: fixture.cover.canvasKey,
+                fit: StackFit.expand,
+                children: [
+          MovingCover(
+              geometry: fixture.cover,
+              preference: pref,
+              exclusive: fixture.exclusive,
+              states: fixture.states.stream,
+              initialState: PlayerState.playing,
+              child: const ColoredBox(key: art, color: Colors.blue)),
+          Align(
+              alignment: Alignment.topLeft,
+              child: CoverMotionMenu(
+                  mode: pref.coverMotion,
+                  onChanged: (mode) => pref.coverMotion.value = mode)),
+        ]))));
+    final initial = fixture.cover.value!.rect;
+    expect(initial.width * SpectrumRing.diameter(false), closeTo(600, .001));
+    double width() => tester.getRect(find.byKey(art)).width;
+    await tester.pump(const Duration(seconds: 5));
+    expect(width(), closeTo(initial.width * .965, .001));
+    expect(fixture.cover.value!.rect, initial);
+    fixture.states.add(PlayerState.paused);
+    await tester.pump();
+    await tester.pump();
+    final frozen = width();
+    await tester.pump(const Duration(seconds: 2));
+    expect(width(), frozen);
+    await tester.tap(find.byIcon(Icons.album_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('唱片旋转'));
+    await tester.pumpAndSettle();
+    expect(fixture.cover.value!.round, isTrue);
+    expect(fixture.cover.value!.rect.width, greaterThan(initial.width));
+    final saved = NowPlayingPagePreference.fromMap(pref.toMap());
+    addTearDown(saved.dispose);
+    expect(saved.coverMotion.value, CoverMotion.record);
+    final rotation = tester
+        .widget<RotationTransition>(find.ancestor(
+            of: find.byKey(art), matching: find.byType(RotationTransition)))
+        .turns;
+    expect(rotation.value, 0);
+    fixture.states.add(PlayerState.playing);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 8));
+    expect(rotation.value, closeTo(.25, .001));
+    pref.coverMotion.value = CoverMotion.zoom;
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 9));
+    expect(width(), closeTo(initial.width * 1.065, .001));
+    pref.coverMotion.value = CoverMotion.still;
+    fixture.exclusive.value = true;
+    await tester.pumpAndSettle();
+    expect(width(), 400);
+  });
+
   testWidgets('only the enabled, visible shared page subscribes to playback',
       (tester) async {
     final fixture = _SpectrumFixture();
@@ -77,7 +149,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('paints the three styles, caps dots, and clears on pause',
+  testWidgets('paints five styles, caps dots, and clears on pause',
       (tester) async {
     final fixture = _SpectrumFixture();
     addTearDown(fixture.dispose);
@@ -87,21 +159,23 @@ void main() {
     await tester.pump();
     final bars = _draw(tester);
     final lines = _calls(bars, #drawLine);
-    expect(lines, hasLength(48));
+    expect(lines, hasLength(192));
     final particles = _calls(bars, #drawCircle);
     expect(particles, hasLength(24));
-    expect(particles.first[1], closeTo(4.4, .1));
-    expect(lines.first[0].dx, lines.first[1].dx);
-    expect(lines.first[0].dy, greaterThan(lines.first[1].dy));
+    expect(particles.first[1], inInclusiveRange(1.7, 4.5));
+    expect(lines.first[0].dy, lines.first[1].dy);
+    expect(lines[1][0].dx, lines[1][1].dx);
+    expect(lines[1][0].dy, greaterThan(lines[1][1].dy));
 
     fixture.options.value = (style: SpectrumStyle.mirror, particles: false);
     await tester.pump();
     final mirror = _draw(tester);
     final mirroredLines = _calls(mirror, #drawLine);
-    expect(mirroredLines, hasLength(96));
+    expect(mirroredLines, hasLength(192));
     expect(mirroredLines[0][0], mirroredLines[1][0]);
-    expect(
-        (mirroredLines[0][1] + mirroredLines[1][1]) / 2.0, mirroredLines[0][0]);
+    final axis = mirroredLines[0][0].dy as double;
+    expect(mirroredLines[1][1].dy - axis,
+        closeTo((axis - mirroredLines[0][1].dy) * .54, .001));
     expect(_calls(mirror, #drawCircle), isEmpty);
 
     fixture.options.value = (style: SpectrumStyle.circle, particles: true);
@@ -111,8 +185,19 @@ void main() {
     expect(circle[12][0].dx, lessThan(circle[12][1].dx));
     expect(circle[12][0].dy, closeTo(circle[12][1].dy, 1e-8));
 
+    for (final style in [SpectrumStyle.wave, SpectrumStyle.ripple]) {
+      fixture.options.value = (style: style, particles: true);
+      await tester.pump();
+      final drawing = _draw(tester);
+      expect(_calls(drawing, #drawPath),
+          hasLength(style == SpectrumStyle.wave ? 6 : 4));
+      expect(_calls(drawing, #drawCircle).length,
+          lessThanOrEqualTo(style.surroundsCover ? 25 : 24));
+      expect(fixture.reads, 1);
+    }
     fixture.states.add(PlayerState.paused);
     await tester.pump();
+    expect(_calls(_draw(tester), #drawPath), isEmpty);
     expect(_calls(_draw(tester), #drawLine), isEmpty);
     await tester.pump(const Duration(seconds: 1));
     expect(fixture.reads, 1);
@@ -146,8 +231,14 @@ void main() {
       expect(center.dy, closeTo(expected.dy, 1e-7));
       final side =
           tester.getRect(find.byKey(const Key('spectrum-cover'))).shortestSide;
-      expect(
-          (lines[12][0] as Offset).dx - center.dx, closeTo(side * .56, 1e-7));
+      for (final line in lines) {
+        expect(
+            ((line[0] as Offset) - center).distance -
+                (line[2] as Paint).strokeWidth / 2,
+            greaterThan(side * .708));
+      }
+      expect((lines[12][0] as Offset).dx - center.dx,
+          inInclusiveRange(side * .755, side * .769));
     }
 
     expectCoverCenter();
@@ -158,6 +249,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: fixture.page()));
     await tester.pumpAndSettle();
     expect(_calls(_draw(tester), #drawLine), isEmpty);
+    fixture.options.value = (style: SpectrumStyle.ripple, particles: true);
+    await tester.pump();
+    expect(_calls(_draw(tester), #drawPath), isEmpty);
     expect(tester.takeException(), isNull);
   });
 }

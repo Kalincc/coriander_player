@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coriander_player/app_preference.dart';
+import 'package:coriander_player/application_shutdown.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/library/audio_path_key.dart';
 import 'package:coriander_player/library/library_update_coordinator.dart';
@@ -9,9 +10,11 @@ import 'package:coriander_player/play_service/media_timeline_updater.dart';
 import 'package:coriander_player/play_service/playback_history_service.dart';
 import 'package:coriander_player/play_service/playback_output_mode_message.dart';
 import 'package:coriander_player/src/bass/bass_player.dart';
+import 'package:coriander_player/src/bass/output_mode_switch.dart';
 import 'package:coriander_player/src/rust/api/smtc_flutter.dart';
 import 'package:coriander_player/theme_provider.dart';
 import 'package:coriander_player/utils.dart';
+import 'package:coriander_player/runtime_diagnostic_log.dart';
 import 'package:flutter/foundation.dart';
 
 void finalizePlaybackHistorySession(PlaybackHistoryService? historyService) {
@@ -165,15 +168,26 @@ class PlaybackService extends ChangeNotifier
   late StreamSubscription _smtcEventStreamSub;
   late StreamSubscription _positionStreamSub;
 
-  PlaybackService(this.playService) {
+  PlaybackService(this.playService, {BassPlayer? player, SmtcFlutter? media})
+      : _player = player ?? BassPlayer(),
+        _smtc = media ?? SmtcFlutter() {
     _playerStateStreamSub = playerStateStream.listen((event) {
+      if (_closed) return;
       if (event == PlayerState.completed) {
         _endHistorySession();
         _autoNextAudio();
+      } else if (event == PlayerState.stopped ||
+          event == PlayerState.pausedDevice ||
+          event == PlayerState.paused) {
+        if (event == PlayerState.stopped) _endHistorySession();
+        _updateMediaState(SMTCState.paused);
+      } else if (event == PlayerState.playing) {
+        _updateMediaState(SMTCState.playing);
       }
     });
 
     _smtcEventStreamSub = _smtc.subscribeToControlEvents().listen((event) {
+      if (_closed) return;
       switch (event) {
         case SMTCControlEvent.play:
           start();
@@ -201,21 +215,65 @@ class PlaybackService extends ChangeNotifier
     });
   }
 
-  final _player = BassPlayer();
-  final _smtc = SmtcFlutter();
+  final BassPlayer _player;
+  final SmtcFlutter _smtc;
   late final _timeline = MediaTimelineUpdater(
-    send: (progress) => _smtc.updateTimeProperties(progress: progress),
+    send: (progress) =>
+        _runMedia(() => _smtc.updateTimeProperties(progress: progress)),
     onError: (error, trace) =>
         LOGGER.e('[media timeline] $error', stackTrace: trace),
   );
   final _pref = AppPreference.instance.playbackPref;
   final _playbackRequestGate = PlaybackRequestGate();
+  bool _closed = false;
+  Future<void>? _closing;
+  Future<void>? _mediaClose;
+  (Audio, int, int, bool)? _pendingMetadata;
+  SMTCState? _reportedMediaState;
+  bool _updatingMetadata = false;
+  int _loadGeneration = 0;
+  int? _requestedIndex;
+  (String, String, String, String, int, int, int)? _displayedMetadata;
+  final _mediaTasks = <Future<void>>{};
+
+  void _updateMediaState(SMTCState state) {
+    if (_closed || _reportedMediaState == state) return;
+    _reportedMediaState = state;
+    unawaited(_runMedia(() => _smtc.updateState(state: state)));
+  }
+
+  Future<void> _runMedia(Future<void> Function() action) {
+    if (_closed) return Future.value();
+    late final Future<void> task;
+    task =
+        Future<void>.sync(action).catchError((Object error, StackTrace trace) {
+      LOGGER.e('[system media] $error', stackTrace: trace);
+    }).whenComplete(() => _mediaTasks.remove(task));
+    _mediaTasks.add(task);
+    return task;
+  }
+
+  void _startPlayer() {
+    final timings = OperationTimings('audio start');
+    try {
+      timings.time('start', _player.start);
+    } finally {
+      timings.finish();
+    }
+    _wasapiExclusive.value = _player.wasapiExclusive;
+    final reason = _player.lastOutputModeFailure;
+    if (reason != null) {
+      showTextOnSnackBar(outputModeSwitchMessage(OutputModeSwitchResult(
+          actualExclusive: false, failureReason: reason))!);
+    }
+  }
 
   late final _wasapiExclusive = ValueNotifier(_player.wasapiExclusive);
   ValueNotifier<bool> get wasapiExclusive => _wasapiExclusive;
 
   /// 独占模式
   void useExclusiveMode(bool exclusive) {
+    if (_closed || ApplicationShutdown.production().isClosing) return;
     final result = _player.useExclusiveMode(exclusive);
     _wasapiExclusive.value = result.actualExclusive;
     final message = outputModeSwitchMessage(result);
@@ -301,28 +359,49 @@ class PlaybackService extends ChangeNotifier
     if (refreshed != null) {
       playService.lyricService.updateLyric();
       ThemeProvider.instance.applyThemeFromAudio(refreshed);
-      _updateNowPlayingMetadata(refreshed);
+      _updateNowPlayingMetadata(refreshed, force: true);
     }
   }
 
-  void _updateNowPlayingMetadata(Audio audio) {
+  void _updateNowPlayingMetadata(Audio audio, {bool force = false}) {
+    if (_closed) return;
     final requestGeneration = _playbackRequestGate.begin();
-    unawaited(_smtc
-        .updateDisplay(
-      title: audio.title,
-      artist: audio.artist,
-      album: audio.album,
-      duration: (length * 1000).floor(),
-      path: audio.path,
-    )
-        .then((_) async {
-      if (_playbackRequestGate.isCurrent(requestGeneration)) {
-        // Updating the display recreates the Windows timeline, even when paused.
-        _timeline.update((position * 1000).floor(), immediate: true);
-      }
-    }).catchError((Object error, StackTrace trace) {
-      LOGGER.e('[refresh media metadata] $error', stackTrace: trace);
-    }));
+    _pendingMetadata =
+        (audio, (length * 1000).floor(), requestGeneration, force);
+    if (!_updatingMetadata) {
+      _updatingMetadata = true;
+      unawaited(_runMedia(() async {
+        try {
+          while (!_closed && _pendingMetadata != null) {
+            final (current, duration, generation, force) = _pendingMetadata!;
+            _pendingMetadata = null;
+            final signature = (
+              current.path,
+              current.title,
+              current.artist,
+              current.album,
+              current.modified,
+              current.created,
+              duration
+            );
+            if (force || _displayedMetadata != signature) {
+              await _smtc.updateDisplay(
+                  title: current.title,
+                  artist: current.artist,
+                  album: current.album,
+                  duration: duration,
+                  path: current.path);
+              _displayedMetadata = signature;
+            }
+            if (!_closed && _playbackRequestGate.isCurrent(generation)) {
+              _timeline.update((position * 1000).floor(), immediate: true);
+            }
+          }
+        } finally {
+          _updatingMetadata = false;
+        }
+      }));
+    }
     playService.desktopLyricService.canSendMessage.then((canSend) {
       if (!_playbackRequestGate.isCurrent(requestGeneration) || !canSend) {
         return;
@@ -377,32 +456,47 @@ class PlaybackService extends ChangeNotifier
     List<Audio> playlist, {
     Duration initialPosition = Duration.zero,
   }) async {
+    if (_closed || ApplicationShutdown.production().isClosing) return;
     if (audioIndex < 0 || audioIndex >= playlist.length) return;
     final audio = playlist[audioIndex];
     if (libraryTagEditingPaths.contains(audioPathKey(audio.path))) {
       showTextOnSnackBar('这首歌曲正在写回标签，请稍后播放');
       return;
     }
+    final generation = ++_loadGeneration;
+    _requestedIndex = audioIndex;
     try {
+      final previousPosition = _player.position;
+      if (!await _player.setSourceAsync(audio.path) ||
+          _closed ||
+          generation != _loadGeneration) {
+        return;
+      }
+      _playbackHistoryService?.recordPosition(
+          Duration(milliseconds: (previousPosition * 1000).round()));
       _endHistorySession();
-      _player.setSource(audio.path);
       _playlistIndex = audioIndex;
       playbackContext.selectIndex(audioIndex);
       nowPlaying = audio;
+      audio.prioritizeArtwork();
       setVolumeDsp(AppPreference.instance.playbackPref.volumeDsp);
 
       playService.lyricService.updateLyric();
 
-      _player.start();
+      _startPlayer();
       _startHistorySession(audio, initialPosition: initialPosition);
       notifyListeners();
       ThemeProvider.instance.applyThemeFromAudio(nowPlaying!);
 
-      _smtc.updateState(state: SMTCState.playing);
+      _updateMediaState(SMTCState.playing);
       _updateNowPlayingMetadata(audio);
     } catch (err) {
       LOGGER.e("[load and play] $err");
-      showTextOnSnackBar(err.toString());
+      if (!_closed && generation == _loadGeneration) {
+        showTextOnSnackBar(err.toString());
+      }
+    } finally {
+      if (generation == _loadGeneration) _requestedIndex = null;
     }
   }
 
@@ -481,7 +575,7 @@ class PlaybackService extends ChangeNotifier
   void _nextAudio_loop() {
     if (_playlistIndex == null) return;
 
-    int newIndex = _playlistIndex! + 1;
+    int newIndex = (_requestedIndex ?? _playlistIndex!) + 1;
     if (newIndex >= playlist.value.length) {
       newIndex = 0;
     }
@@ -496,6 +590,7 @@ class PlaybackService extends ChangeNotifier
   }
 
   void _autoNextAudio() {
+    if (_requestedIndex != null) return;
     switch (playMode.value) {
       case PlayMode.forward:
         _nextAudio_forward();
@@ -516,7 +611,7 @@ class PlaybackService extends ChangeNotifier
   void lastAudio() {
     if (_playlistIndex == null) return;
 
-    int newIndex = _playlistIndex! - 1;
+    int newIndex = (_requestedIndex ?? _playlistIndex!) - 1;
     if (newIndex < 0) {
       newIndex = playlist.value.length - 1;
     }
@@ -526,13 +621,17 @@ class PlaybackService extends ChangeNotifier
 
   /// 暂停
   void pause() {
+    if (_closed) return;
+    _loadGeneration++;
+    _requestedIndex = null;
+    _player.cancelPendingSources();
     try {
       _player.pause();
       _playbackHistoryService?.recordPosition(
         Duration(milliseconds: (_player.position * 1000).round()),
       );
       _endHistorySession();
-      _smtc.updateState(state: SMTCState.paused);
+      _updateMediaState(SMTCState.paused);
       _timeline.update((_player.position * 1000).floor(), immediate: true);
       playService.desktopLyricService.canSendMessage.then((canSend) {
         if (!canSend) return;
@@ -547,6 +646,7 @@ class PlaybackService extends ChangeNotifier
 
   /// 恢复播放
   void start() {
+    if (_closed || ApplicationShutdown.production().isClosing) return;
     try {
       if (_player.playerState == PlayerState.unknown &&
           nowPlaying != null &&
@@ -555,7 +655,7 @@ class PlaybackService extends ChangeNotifier
         return;
       }
       final wasPlaying = _player.playerState == PlayerState.playing;
-      _player.start();
+      _startPlayer();
       final audio = nowPlaying;
       if (!wasPlaying && audio != null) {
         _startHistorySession(
@@ -564,7 +664,7 @@ class PlaybackService extends ChangeNotifier
               Duration(milliseconds: (_player.position * 1000).round()),
         );
       }
-      _smtc.updateState(state: SMTCState.playing);
+      _updateMediaState(SMTCState.playing);
       _timeline.update((_player.position * 1000).floor(), immediate: true);
       playService.desktopLyricService.canSendMessage.then((canSend) {
         if (!canSend) return;
@@ -591,6 +691,7 @@ class PlaybackService extends ChangeNotifier
   void playAgain() => _nextAudio_singleLoop();
 
   void seek(double position) {
+    if (_closed || ApplicationShutdown.production().isClosing) return;
     _player.seek(position);
     _timeline.update((position * 1000).floor(), immediate: true);
     _playbackHistoryService?.recordSeek(
@@ -601,24 +702,44 @@ class PlaybackService extends ChangeNotifier
 
   /// Stop progress changes and await the history write before the window exits.
   Future<void> prepareForShutdown() async {
-    if (_player.playerState == PlayerState.playing) _player.pause();
+    _loadGeneration++;
+    _requestedIndex = null;
+    _player.cancelPendingSources();
+    if (_player.playerState == PlayerState.playing ||
+        _player.playerState == PlayerState.stalled) {
+      _player.pause();
+    }
+    _player.stopProgressUpdates();
     _playbackHistoryService?.recordPosition(
       Duration(milliseconds: (_player.position * 1000).round()),
     );
     await _playbackHistoryService?.endSession(flush: true);
   }
 
-  void close() {
+  Future<void> close() => _closing ??= _close().catchError((Object error) {
+        _closing = null;
+        throw error;
+      });
+
+  Future<void> _close() async {
+    _closed = true;
+    _loadGeneration++;
+    _pendingMetadata = null;
     _playbackRequestGate.begin();
     _timeline.dispose();
     _playbackHistoryService?.recordPosition(
       Duration(milliseconds: (_player.position * 1000).round()),
     );
-    _endHistorySession();
-    _playerStateStreamSub.cancel();
-    _smtcEventStreamSub.cancel();
-    _positionStreamSub.cancel();
-    _player.free();
-    _smtc.close();
+    await _playbackHistoryService?.endSession(flush: true);
+    await Future.wait([
+      _playerStateStreamSub.cancel(),
+      _smtcEventStreamSub.cancel(),
+      _positionStreamSub.cancel(),
+    ]);
+    // A deadline retains the window for a retry; it never frees native resources
+    // underneath an operation that only timed out on the Dart side.
+    await Future.wait(List.of(_mediaTasks)).timeout(const Duration(seconds: 2));
+    await (_mediaClose ??= _smtc.close()).timeout(const Duration(seconds: 2));
+    await _player.close();
   }
 }

@@ -32,11 +32,25 @@ class PagePreference {
       );
 }
 
+enum CoverMotion {
+  still('静止'),
+  breathe('轻柔呼吸'),
+  record('唱片旋转'),
+  zoom('镜头推拉');
+
+  const CoverMotion(this.label);
+  final String label;
+}
+
 enum SpectrumStyle {
   off('关闭'),
   bars('柱状图'),
   mirror('镜像反射'),
-  circle('圆形');
+  circle('圆形'),
+  wave('流动波浪'),
+  ripple('环形波浪');
+
+  bool get surroundsCover => this == circle || this == ripple;
 
   const SpectrumStyle(this.label);
   final String label;
@@ -51,6 +65,7 @@ class NowPlayingPagePreference extends ChangeNotifier {
   double translationFontSize;
   int lyricOffsetMs;
   bool showTranslation;
+  final ValueNotifier<CoverMotion> coverMotion;
   final ValueNotifier<SpectrumOptions> spectrum;
   final Map<String, int> _lyricOffsetsByPath;
   String? _activeAudioPath;
@@ -63,8 +78,10 @@ class NowPlayingPagePreference extends ChangeNotifier {
     int lyricOffsetMs = 0,
     this.showTranslation = true,
     Map<String, int> lyricOffsetsByPath = const {},
+    CoverMotion coverMotion = CoverMotion.breathe,
     SpectrumOptions spectrum = (style: SpectrumStyle.off, particles: true),
   })  : spectrum = ValueNotifier(spectrum),
+        coverMotion = ValueNotifier(coverMotion),
         lyricOffsetMs = clampLyricOffsetMs(lyricOffsetMs),
         _lyricOffsetsByPath = {
           for (final entry in lyricOffsetsByPath.entries)
@@ -78,6 +95,7 @@ class NowPlayingPagePreference extends ChangeNotifier {
         "translationFontSize": translationFontSize,
         "lyricOffsetMs": lyricOffsetMs,
         "showTranslation": showTranslation,
+        "coverMotion": coverMotion.value.name,
         "spectrumStyle": spectrum.value.style.name,
         "spectrumParticles": spectrum.value.particles,
         "lyricOffsetsByPath": Map<String, int>.from(_lyricOffsetsByPath),
@@ -96,6 +114,10 @@ class NowPlayingPagePreference extends ChangeNotifier {
       lyricOffsetMs:
           rawOffset is num ? clampLyricOffsetMs(rawOffset.toInt()) : 0,
       showTranslation: rawShowTranslation is bool ? rawShowTranslation : true,
+      coverMotion: CoverMotion.values.firstWhere(
+        (mode) => mode.name == map['coverMotion'],
+        orElse: () => CoverMotion.breathe,
+      ),
       spectrum: (
         style: SpectrumStyle.values.firstWhere(
           (style) => style.name == map['spectrumStyle'],
@@ -145,6 +167,7 @@ class NowPlayingPagePreference extends ChangeNotifier {
 
   @override
   void dispose() {
+    coverMotion.dispose();
     spectrum.dispose();
     super.dispose();
   }

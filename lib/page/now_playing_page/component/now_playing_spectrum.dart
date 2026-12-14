@@ -9,15 +9,17 @@ import 'package:material_symbols_icons/symbols.dart';
 
 /// Cover bounds in the background Stack's coordinates, not screen coordinates.
 /// Re-measure only on layout changes; spectrum ticks never rebuild the page.
-class SpectrumCoverGeometry extends ValueNotifier<Rect?> {
+typedef SpectrumCoverBounds = ({Rect rect, bool round});
+
+class SpectrumCoverGeometry extends ValueNotifier<SpectrumCoverBounds?> {
   SpectrumCoverGeometry() : super(null);
   final canvasKey = GlobalKey();
-  Rect? Function()? _measure;
+  SpectrumCoverBounds? Function()? _measure;
   int _owner = 0;
   bool _scheduled = false;
   bool _disposed = false;
 
-  int attach(Rect? Function() measure) {
+  int attach(SpectrumCoverBounds? Function() measure) {
     _measure = measure;
     scheduleMeasure();
     return ++_owner;
@@ -46,10 +48,24 @@ class SpectrumCoverGeometry extends ValueNotifier<Rect?> {
   }
 }
 
+// Fractions of the untransformed cover side. Leave space for rounded
+// stroke caps and particles even at peak amplitude.
+abstract final class SpectrumRing {
+  static double innerRadius(bool round) => round ? .55 : .755;
+  static const barLength = .14;
+  static const drift = .055;
+  static double diameter(bool round) =>
+      2 * (innerRadius(round) + barLength + drift + .035);
+}
+
 class SpectrumCoverAnchor extends StatefulWidget {
   const SpectrumCoverAnchor(
-      {super.key, required this.geometry, required this.child});
+      {super.key,
+      required this.geometry,
+      this.round = false,
+      required this.child});
   final SpectrumCoverGeometry geometry;
+  final bool round;
   final Widget child;
   @override
   State<SpectrumCoverAnchor> createState() => _SpectrumCoverAnchorState();
@@ -59,7 +75,7 @@ class _SpectrumCoverAnchorState extends State<SpectrumCoverAnchor> {
   final _boundsKey = GlobalKey();
   late int _owner;
 
-  Rect? _measure() {
+  SpectrumCoverBounds? _measure() {
     if (!mounted) return null;
     final cover = _boundsKey.currentContext?.findRenderObject() as RenderBox?;
     final canvas = widget.geometry.canvasKey.currentContext?.findRenderObject()
@@ -67,10 +83,13 @@ class _SpectrumCoverAnchorState extends State<SpectrumCoverAnchor> {
     if (cover == null || canvas == null || !cover.attached || !cover.hasSize) {
       return null;
     }
-    return Rect.fromPoints(
-        cover.localToGlobal(Offset.zero, ancestor: canvas),
-        cover.localToGlobal(cover.size.bottomRight(Offset.zero),
-            ancestor: canvas));
+    return (
+      round: widget.round,
+      rect: Rect.fromPoints(
+          cover.localToGlobal(Offset.zero, ancestor: canvas),
+          cover.localToGlobal(cover.size.bottomRight(Offset.zero),
+              ancestor: canvas))
+    );
   }
 
   @override
@@ -293,6 +312,9 @@ class _SpectrumSurfaceState extends State<_SpectrumSurface>
 class _SpectrumMotion extends ChangeNotifier {
   static const _bandCount = 48;
   final levels = Float32List(_bandCount);
+  final mid = Float32List(_bandCount);
+  final slow = Float32List(_bandCount);
+  final peaks = Float32List(_bandCount);
   final _edges = Int32List(_bandCount + 1);
   double _rate = 0;
   int frame = 0;
@@ -327,7 +349,10 @@ class _SpectrumMotion extends ChangeNotifier {
       final level =
           previous + (target - previous) * (target > previous ? .7 : .25);
       levels[i] = level < .006 ? 0 : level;
-      active |= levels[i] > 0;
+      mid[i] += (levels[i] - mid[i]) * .26;
+      slow[i] += (mid[i] - slow[i]) * .16;
+      peaks[i] = math.max(levels[i], peaks[i] - .022);
+      active |= levels[i] > 0 || slow[i] > .006 || peaks[i] > 0;
     }
     if (active || hasSignal) {
       hasSignal = active;
@@ -338,7 +363,9 @@ class _SpectrumMotion extends ChangeNotifier {
 
   void clear() {
     if (!hasSignal) return;
-    levels.fillRange(0, levels.length, 0);
+    for (final values in [levels, mid, slow, peaks]) {
+      values.fillRange(0, values.length, 0);
+    }
     hasSignal = false;
     notifyListeners();
   }
@@ -352,58 +379,225 @@ class _SpectrumPainter extends CustomPainter {
   final SpectrumOptions options;
   final Color ink;
   final SpectrumCoverGeometry cover;
-  final _bar = Paint()..strokeCap = StrokeCap.round;
-  final _reflection = Paint()..strokeCap = StrokeCap.round;
-  final _particle = Paint();
+  final _dot = Paint();
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!motion.hasSignal || size.isEmpty) return;
-    final levels = motion.levels;
-    final circular = options.style == SpectrumStyle.circle;
-    final mirror = options.style == SpectrumStyle.mirror;
-    final bounds = cover.value;
-    if (circular && bounds == null) return;
-    final center = bounds?.center ?? Offset.zero;
-    final radius = (bounds?.shortestSide ?? 0) * .56;
-    final step = size.width * .90 / levels.length;
-    final baseline = size.height * (mirror ? .56 : .84);
-    final maxLength = circular
-        ? bounds!.shortestSide * .28
-        : size.height * (mirror ? .30 : .54);
-    _bar
-      ..color = ink.withAlpha(78)
-      ..strokeWidth = (circular ? radius * .10 : step * .56).clamp(1.0, 13.0);
-    _reflection
-      ..color = ink.withAlpha(31)
-      ..strokeWidth = _bar.strokeWidth;
+    switch (options.style) {
+      case SpectrumStyle.off:
+        return;
+      case SpectrumStyle.bars:
+      case SpectrumStyle.mirror:
+        _columns(canvas, size, options.style == SpectrumStyle.mirror);
+      case SpectrumStyle.circle:
+      case SpectrumStyle.ripple:
+        final bounds = cover.value;
+        if (bounds != null && !bounds.rect.isEmpty) _ring(canvas, bounds);
+      case SpectrumStyle.wave:
+        _waves(canvas, size);
+    }
+  }
 
-    for (var i = 0; i < levels.length; i++) {
-      final level = levels[i];
+  // A single gradient per layer keeps the cost independent of band count.
+  Paint _fade(double start, double end, int from, int to) => Paint()
+    ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [ink.withAlpha(from), ink.withAlpha(to)])
+        .createShader(Rect.fromLTRB(0, start, 1, end));
+
+  void _columns(Canvas canvas, Size size, bool mirror) {
+    final n = motion.levels.length;
+    final step = size.width * .92 / (2 * n);
+    final y = size.height * (mirror ? .57 : .815);
+    final height = size.height * (mirror ? .32 : .38);
+    final stroke = (step * .52).clamp(.8, 9.0);
+    final bar = _fade(y - height, y, 116, mirror ? 50 : 15)
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = stroke;
+    final echo = _fade(y, y + height * .54, 53, 0)
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = stroke;
+    final peak = Paint()
+      ..color = ink.withAlpha(93)
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = math.min(stroke, 3.0);
+    if (mirror) {
+      final axis = Rect.fromCenter(
+          center: Offset(size.width / 2, y),
+          width: size.width * .94,
+          height: 10);
+      canvas.drawRect(
+          axis,
+          Paint()
+            ..shader = LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  ink.withAlpha(0),
+                  ink.withAlpha(28),
+                  ink.withAlpha(0)
+                ]).createShader(axis));
+    }
+    for (var i = 0; i < n * 2; i++) {
+      final band = i < n ? n - i - 1 : i - n;
+      final level = motion.levels[band];
+      final x = size.width * .04 + (i + .5) * step;
+      if (!mirror && motion.peaks[band] > .025) {
+        final top = y - height * motion.peaks[band] - stroke * .65 - 4;
+        canvas.drawLine(
+            Offset(x - stroke * .22, top), Offset(x + stroke * .22, top), peak);
+      }
       if (level == 0) continue;
-      final angle = (i / levels.length - .25) * math.pi * 2;
-      final direction = circular
-          ? Offset(math.cos(angle), math.sin(angle))
-          : const Offset(0, -1);
-      final root = circular
-          ? center + direction * radius
-          : Offset(size.width * .05 + (i + .5) * step, baseline);
-      final tip = root + direction * (maxLength * level);
-      canvas.drawLine(root, tip, _bar);
-      if (mirror) canvas.drawLine(root, root * 2 - tip, _reflection);
-
-      if (options.particles && i.isEven && level > .07) {
-        // At most 24 dots, drifting along the bar and fading out. No per-dot
-        // timer, blur, or mutable particle pool.
-        final age = (motion.frame * (.016 + (i % 5) * .004) + i * .137) % 1;
-        final tangent = Offset(-direction.dy, direction.dx);
-        final drift = size.shortestSide * (.025 + .045 * level) * age;
-        final dot = tip + direction * drift + tangent * ((i % 3 - 1) * 9 * age);
-        _particle.color = ink.withAlpha((148 * level * (1 - age)).round());
-        canvas.drawCircle(
-            dot, (2.6 + level * 3.6) * (1 - age * .45), _particle);
+      final root = Offset(x, y);
+      final tip = Offset(x, y - height * level);
+      canvas.drawLine(root, tip, bar);
+      if (mirror) {
+        final sway = math.sin(motion.frame * .09 + band * .4) *
+            step *
+            .25 *
+            (i < n ? -1 : 1);
+        canvas.drawLine(root, Offset(x + sway, y + height * level * .54), echo);
+      }
+      if (i % 4 == 0) {
+        _particle(canvas, i ~/ 4, tip, const Offset(0, -1), level,
+            size.shortestSide * .07);
       }
     }
+  }
+
+  // Average pairs so both halves display the entire frequency range.
+  double _fold(Float32List values, int i) {
+    final j = math.min(i, values.length - i) * 2;
+    return (values[math.max(0, j - 1)] +
+            values[math.min(j, values.length - 1)]) *
+        .5;
+  }
+
+  void _ring(Canvas canvas, SpectrumCoverBounds bounds) {
+    final center = bounds.rect.center;
+    final side = bounds.rect.shortestSide;
+    final bass = (motion.mid[0] + motion.mid[2] + motion.mid[4]) / 3;
+    final radius =
+        side * (SpectrumRing.innerRadius(bounds.round) + bass * .014);
+    final length = side * SpectrumRing.barLength;
+    final n = motion.levels.length;
+    final wave = options.style == SpectrumStyle.ripple;
+    final bar = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = (side * .036).clamp(1.0, 10.0);
+    canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = ink.withAlpha(30));
+    final layers = wave ? [motion.slow, motion.levels] : [motion.levels];
+    for (final values in layers) {
+      final front = values == motion.levels;
+      final points = <Offset>[];
+      for (var i = 0; i < n; i++) {
+        final angle = (i / n - .25) * math.pi * 2;
+        final dir = Offset(math.cos(angle), math.sin(angle));
+        final level = _fold(values, i);
+        final root = center + dir * radius;
+        final tip = root + dir * (length * level);
+        if (wave) {
+          points.add(tip);
+        } else if (level > 0) {
+          bar.color = ink.withAlpha((45 + level * 86).round());
+          canvas.drawLine(root, tip, bar);
+        }
+        if (front && i.isEven) {
+          _particle(canvas, i ~/ 2, tip, dir, level, side * SpectrumRing.drift);
+        }
+      }
+      if (wave) {
+        final path = _smooth(points, closed: true);
+        canvas.drawPath(
+            path,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = front ? 2.4 : 1.6
+              ..color = ink.withAlpha(front ? 112 : 55));
+        path
+          ..fillType = PathFillType.evenOdd
+          ..addOval(Rect.fromCircle(center: center, radius: radius));
+        canvas.drawPath(path, Paint()..color = ink.withAlpha(front ? 19 : 12));
+      }
+    }
+  }
+
+  void _waves(Canvas canvas, Size size) {
+    final base = size.height * .825;
+    final height = size.height * .34;
+    final layers = [motion.slow, motion.mid, motion.levels];
+    for (var k = 0; k < layers.length; k++) {
+      final values = layers[k];
+      final points = <Offset>[];
+      for (var i = 0; i < values.length; i++) {
+        final t = i / (values.length - 1);
+        final phase =
+            t * math.pi * 5 + k * 2.1 - motion.frame * (.035 + .009 * k);
+        final sample =
+            (i + 3 * math.sin(phase * .5)).clamp(0.0, values.length - 1.0);
+        final band = sample.floor();
+        final level = values[band] +
+            (values[math.min(values.length - 1, band + 1)] - values[band]) *
+                (sample - band);
+        final amp = level * (.74 + .26 * math.sin(phase)) * (1 - k * .115);
+        final point = Offset(t * size.width, base - height * amp);
+        points.add(point);
+        if (k == 2 && i.isEven) {
+          _particle(
+              canvas, i ~/ 2, point, const Offset(0, -1), level, height * .22);
+        }
+      }
+      final path = _smooth(points, closed: false);
+      canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1 + k * .5
+            ..color = ink.withAlpha(32 + k * 19));
+      path
+        ..lineTo(size.width, base)
+        ..lineTo(0, base)
+        ..close();
+      canvas.drawPath(path, _fade(base - height, base, 47 + k * 17, 0));
+    }
+  }
+
+  Path _smooth(List<Offset> points, {required bool closed}) {
+    final start = closed ? (points.last + points.first) * .5 : points.first;
+    final path = Path()..moveTo(start.dx, start.dy);
+    for (var i = 0; i < points.length; i++) {
+      final p = points[i];
+      final next = i + 1 < points.length
+          ? points[i + 1]
+          : closed
+              ? points.first
+              : p;
+      final end = (p + next) * .5;
+      path.quadraticBezierTo(p.dx, p.dy, end.dx, end.dy);
+    }
+    if (closed) path.close();
+    return path;
+  }
+
+  void _particle(Canvas canvas, int i, Offset tip, Offset dir, double level,
+      double distance) {
+    if (!options.particles || level <= .07) return;
+    final age = (motion.frame * (.016 + (i % 5) * .004) + i * .137) % 1;
+    final tangent = Offset(-dir.dy, dir.dx);
+    final dot = tip +
+        dir * (distance * age) +
+        tangent * ((i % 3 - 1) * distance * .3 * age);
+    _dot.color = ink.withAlpha((145 * level * (1 - age)).round());
+    canvas.drawCircle(dot,
+        math.min(distance * .32, 1.7 + level * 2.8) * (1 - age * .45), _dot);
   }
 
   @override

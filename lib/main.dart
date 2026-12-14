@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:coriander_player/app_preference.dart';
@@ -15,6 +16,8 @@ import 'package:coriander_player/src/rust/api/logger.dart';
 import 'package:coriander_player/src/rust/frb_generated.dart';
 import 'package:coriander_player/theme_provider.dart';
 import 'package:coriander_player/utils.dart';
+import 'package:coriander_player/release_info.dart';
+import 'package:coriander_player/runtime_diagnostic_log.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
@@ -71,6 +74,8 @@ Future<void> main() async {
   await migrateAppData();
 
   final supportPath = (await getAppDataDir()).path;
+  unawaited(RuntimeDiagnosticLog.instance
+      .record('[session] pid=$pid; version=$currentReleaseVersion'));
   try {
     await ArtistAliasStore(LocalJsonStore(Directory(supportPath))).load();
   } catch (error, trace) {

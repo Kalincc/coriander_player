@@ -19,7 +19,9 @@ class PlaybackHistoryService extends ChangeNotifier {
   final List<PlaybackHistoryEvent> _events = [];
   List<PlaybackHistoryEvent>? _recent20;
   _PlaybackSession? _session;
-  Future<void> _persistChain = Future.value();
+  Future<void>? _persisting;
+  int _revision = 0;
+  int _savedRevision = 0;
   bool _loadFailed = false;
 
   List<PlaybackHistoryEvent> get events =>
@@ -65,6 +67,7 @@ class PlaybackHistoryService extends ChangeNotifier {
     notifyListeners();
 
     if (retained.length != loaded.length) {
+      _revision++;
       await _persist();
     }
   }
@@ -99,6 +102,7 @@ class PlaybackHistoryService extends ChangeNotifier {
     if (!eventsChanged && !sessionChanged) return;
 
     if (eventsChanged) {
+      _revision++;
       _events
         ..clear()
         ..addAll(retained);
@@ -160,6 +164,7 @@ class PlaybackHistoryService extends ChangeNotifier {
     final cutoff = _oneYearBefore(_now());
     _events.removeWhere((event) => event.startedAt.isBefore(cutoff));
     _recent20 = null;
+    _revision++;
     notifyListeners();
     await _persist();
   }
@@ -197,17 +202,21 @@ class PlaybackHistoryService extends ChangeNotifier {
     if (_loadFailed) {
       throw StateError('History must be loaded successfully before saving');
     }
-    final snapshot = {
-      'version': _historyVersion,
-      'events': List<PlaybackHistoryEvent>.of(_events),
-    };
-    final nextWrite = _persistChain
-        .catchError((_) {})
-        .then((_) => store.writeAtomically(_historyFileName, snapshot));
-    _persistChain = nextWrite.catchError((error) {
-      debugPrint('[playback history] failed to save: $error');
-    });
-    await nextWrite;
+    if (_persisting != null) return _persisting;
+    if (_revision == _savedRevision) return;
+    return _persisting = _writeLatest().whenComplete(() => _persisting = null);
+  }
+
+  Future<void> _writeLatest() async {
+    while (_savedRevision != _revision) {
+      final revision = _revision;
+      final snapshot = {
+        'version': _historyVersion,
+        'events': List<PlaybackHistoryEvent>.of(_events),
+      };
+      await store.writeAtomically(_historyFileName, snapshot);
+      _savedRevision = revision;
+    }
   }
 }
 

@@ -40,11 +40,13 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  const auto started = GetTickCount64();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
 
   Win32Window::OnDestroy();
+  shutdown_milliseconds_ += GetTickCount64() - started;
 }
 
 LRESULT

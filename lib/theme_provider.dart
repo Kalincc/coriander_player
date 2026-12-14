@@ -1,7 +1,15 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:coriander_player/app_settings.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/play_service/play_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_color_utilities/material_color_utilities.dart';
+import 'package:coriander_player/runtime_diagnostic_log.dart';
+import 'package:coriander_player/utils.dart';
 
 class ThemeProvider extends ChangeNotifier {
   ColorScheme lightScheme = ColorScheme.fromSeed(
@@ -22,8 +30,19 @@ class ThemeProvider extends ChangeNotifier {
   ThemeMode themeMode = AppSettings.instance.themeMode;
 
   static ThemeProvider? _instance;
+  int _themeGeneration = 0;
+
+  void cancelPendingTheme() => _themeGeneration++;
+  static void cancelPending() => _instance?.cancelPendingTheme();
 
   ThemeProvider._();
+  ThemeProvider.forTesting({Future<int> Function(ImageProvider)? seedLoader})
+      : _seedLoader = seedLoader ?? _loadThemeSeed,
+        _sendDesktop = false;
+
+  Future<int> Function(ImageProvider) _seedLoader = _loadThemeSeed;
+  bool _sendDesktop = true;
+  final _seeds = <ImageProvider, Future<int>>{};
 
   static ThemeProvider get instance {
     _instance ??= ThemeProvider._();
@@ -31,6 +50,7 @@ class ThemeProvider extends ChangeNotifier {
   }
 
   void applyTheme({required Color seedColor}) {
+    cancelPendingTheme();
     lightScheme = ColorScheme.fromSeed(
       seedColor: seedColor,
       brightness: Brightness.light,
@@ -42,6 +62,11 @@ class ThemeProvider extends ChangeNotifier {
     );
     notifyListeners();
 
+    _notifyDesktop();
+  }
+
+  void _notifyDesktop() {
+    if (!_sendDesktop) return;
     PlayService.instance.desktopLyricService.canSendMessage.then((canSend) {
       if (!canSend) return;
 
@@ -49,40 +74,38 @@ class ThemeProvider extends ChangeNotifier {
     });
   }
 
-  /// 应用从 image 生成的主题。只在 themeMode == this.themeMode 时通知改变。
-  void applyThemeFromImage(ImageProvider image, ThemeMode themeMode) {
-    final brightness = switch (themeMode) {
-      ThemeMode.system => Brightness.light,
-      ThemeMode.light => Brightness.light,
-      ThemeMode.dark => Brightness.dark,
-    };
-
-    ColorScheme.fromImageProvider(
-      provider: image,
-      brightness: brightness,
-    ).then(
-      (value) {
-        switch (brightness) {
-          case Brightness.light:
-            lightScheme = value;
-            break;
-          case Brightness.dark:
-            darkScheme = value;
-            break;
-        }
-
-        if (themeMode == this.themeMode) {
-          notifyListeners();
-          PlayService.instance.desktopLyricService.canSendMessage
-              .then((canSend) {
-            if (!canSend) return;
-
-            PlayService.instance.desktopLyricService
-                .sendThemeMessage(currScheme);
-          });
-        }
-      },
-    );
+  /// Both palettes share one extraction; an old song cannot repaint a newer one.
+  Future<void> applyThemeFromImage(ImageProvider image,
+      {int? generation}) async {
+    final request = generation ?? ++_themeGeneration;
+    final timings =
+        OperationTimings('cover theme', report: _sendDesktop ? null : (_) {});
+    try {
+      var seed = _seeds.remove(image);
+      if (seed == null) {
+        late final Future<int> loading;
+        loading =
+            _seedLoader(image).catchError((Object error, StackTrace trace) {
+          if (identical(_seeds[image], loading)) _seeds.remove(image);
+          Error.throwWithStackTrace(error, trace);
+        });
+        seed = loading;
+      }
+      _seeds[image] = seed;
+      if (_seeds.length > 64) _seeds.remove(_seeds.keys.first);
+      final color = Color(await seed);
+      if (request != _themeGeneration) return;
+      lightScheme =
+          ColorScheme.fromSeed(seedColor: color, brightness: Brightness.light);
+      darkScheme =
+          ColorScheme.fromSeed(seedColor: color, brightness: Brightness.dark);
+      notifyListeners();
+      _notifyDesktop();
+    } catch (error, trace) {
+      LOGGER.w('[cover theme] $error', stackTrace: trace);
+    } finally {
+      timings.finish();
+    }
   }
 
   void applyThemeMode(ThemeMode themeMode) {
@@ -98,21 +121,16 @@ class ThemeProvider extends ChangeNotifier {
     });
   }
 
-  void applyThemeFromAudio(Audio audio) {
+  Future<void> applyThemeFromAudio(Audio audio) async {
+    final generation = ++_themeGeneration;
     if (!AppSettings.instance.dynamicTheme) return;
-
-    audio.cover.then((image) {
-      if (image == null) return;
-
-      applyThemeFromImage(image, themeMode);
-
-      final second = switch (themeMode) {
-        ThemeMode.system => ThemeMode.dark,
-        ThemeMode.light => ThemeMode.dark,
-        ThemeMode.dark => ThemeMode.light,
-      };
-      applyThemeFromImage(image, second);
-    });
+    try {
+      final image = await audio.cover;
+      if (image == null || generation != _themeGeneration) return;
+      await applyThemeFromImage(image, generation: generation);
+    } catch (error, trace) {
+      LOGGER.w('[cover theme] $error', stackTrace: trace);
+    }
   }
 
   void changeFontFamily(String? fontFamily) {
@@ -192,4 +210,40 @@ class ThemeProvider extends ChangeNotifier {
   //       floatingLabelStyle: TextStyle(color: scheme.primary),
   //       focusColor: scheme.primary,
   //     );
+}
+
+Future<int> _loadThemeSeed(ImageProvider provider) async {
+  final stream = ResizeImage.resizeIfNeeded(112, 112, provider)
+      .resolve(const ImageConfiguration());
+  final ready = Completer<ImageInfo>();
+  final listener = ImageStreamListener((info, _) => ready.complete(info),
+      onError: (Object error, StackTrace? trace) =>
+          ready.completeError(error, trace));
+  stream.addListener(listener);
+  ImageInfo? info;
+  try {
+    info = await ready.future.timeout(const Duration(seconds: 5));
+    final bytes =
+        await info.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (bytes == null) throw StateError('Cover has no pixels');
+    return await compute(themeSeedFromRgba,
+        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes));
+  } finally {
+    stream.removeListener(listener);
+    info?.dispose();
+  }
+}
+
+/// Same quantizer and scoring as ColorScheme.fromImageProvider, off the UI isolate.
+Future<int> themeSeedFromRgba(Uint8List bytes) async {
+  final pixels = Uint32List(bytes.length ~/ 4);
+  for (var i = 0; i < pixels.length; i++) {
+    final j = i * 4;
+    pixels[i] = (bytes[j + 3] << 24) |
+        (bytes[j] << 16) |
+        (bytes[j + 1] << 8) |
+        bytes[j + 2];
+  }
+  final result = await QuantizerCelebi().quantize(pixels, 128);
+  return Score.score(result.colorToCount, desired: 1).first;
 }

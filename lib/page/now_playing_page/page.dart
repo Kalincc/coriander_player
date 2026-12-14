@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:coriander_player/app_preference.dart';
+import 'component/cover_motion.dart';
 import 'package:coriander_player/component/title_bar.dart';
 import 'package:coriander_player/component/now_playing_favorite_button.dart';
 import 'package:coriander_player/utils.dart';
@@ -95,6 +96,14 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
             children: [
               const NavBackBtn(),
               const Expanded(child: DragToMoveArea(child: SizedBox.expand())),
+              CoverMotionMenu(
+                mode: AppPreference.instance.nowPlayingPagePref.coverMotion,
+                onChanged: (mode) {
+                  AppPreference.instance.nowPlayingPagePref.coverMotion.value =
+                      mode;
+                  unawaited(AppPreference.instance.save());
+                },
+              ),
               SpectrumMenu(
                 options: spectrum,
                 exclusive: playbackService.wasapiExclusive,
@@ -670,65 +679,60 @@ class __NowPlayingInfoState extends State<_NowPlayingInfo> {
       ),
     );
 
-    return Center(
-      child: SizedBox(
-        width: 400.0,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              nowPlaying == null ? "Coriander Music" : nowPlaying.title,
-              maxLines: 1,
-              style: TextStyle(
-                color: scheme.onSecondaryContainer,
-                fontWeight: FontWeight.bold,
-                fontSize: 20,
-              ),
-            ),
-            Text(
-              nowPlaying == null
-                  ? "Enjoy Music"
-                  : "${nowPlaying.displayArtist} - ${nowPlaying.album}",
-              maxLines: 1,
-              style: TextStyle(color: scheme.onSecondaryContainer),
-            ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: Center(
-                child: RepaintBoundary(
-                  child: nowPlayingCover == null
-                      ? placeholder
-                      : FutureBuilder(
-                          future: nowPlayingCover,
-                          builder: (context, snapshot) =>
-                              switch (snapshot.connectionState) {
-                            ConnectionState.done => snapshot.data == null
-                                ? placeholder
-                                : SpectrumCoverAnchor(
-                                    geometry: widget.cover,
-                                    child: FittedBox(
-                                      child: ClipRRect(
-                                        borderRadius:
-                                            BorderRadius.circular(8.0),
-                                        child: Image(
-                                          image: snapshot.data!,
-                                          width: 400.0,
-                                          height: 400.0,
-                                          errorBuilder: (_, __, ___) =>
-                                              placeholder,
-                                        ),
-                                      ),
-                                    )),
-                            _ => loadingWidget,
-                          },
-                        ),
+    return Column(
+      children: [
+        SizedBox(
+            width: 400,
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                nowPlaying == null ? "Coriander Music" : nowPlaying.title,
+                maxLines: 1,
+                style: TextStyle(
+                  color: scheme.onSecondaryContainer,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 20,
                 ),
               ),
-            )
-          ],
-        ),
-      ),
+              Text(
+                nowPlaying == null
+                    ? "Enjoy Music"
+                    : "${nowPlaying.displayArtist} - ${nowPlaying.album}",
+                maxLines: 1,
+                style: TextStyle(color: scheme.onSecondaryContainer),
+              ),
+            ])),
+        const SizedBox(height: 16),
+        Expanded(
+          child: Center(
+            child: RepaintBoundary(
+              child: nowPlayingCover == null
+                  ? placeholder
+                  : FutureBuilder(
+                      future: nowPlayingCover,
+                      builder: (context, snapshot) =>
+                          switch (snapshot.connectionState) {
+                        ConnectionState.done => snapshot.data == null
+                            ? placeholder
+                            : MovingCover(
+                                geometry: widget.cover,
+                                preference:
+                                    AppPreference.instance.nowPlayingPagePref,
+                                exclusive: playbackService.wasapiExclusive,
+                                states: playbackService.playerStateStream,
+                                initialState: playbackService.playerState,
+                                child: Image(
+                                  image: snapshot.data!,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => placeholder,
+                                )),
+                        _ => loadingWidget,
+                      },
+                    ),
+            ),
+          ),
+        )
+      ],
     );
   }
 

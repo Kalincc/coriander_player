@@ -7,6 +7,7 @@ import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/runtime_diagnostic_log.dart';
 import 'package:coriander_player/src/bass/bass_wasapi.dart' as BASS;
 import 'package:coriander_player/src/bass/output_mode_switch.dart';
+import 'package:coriander_player/src/bass/source_preparer.dart';
 import 'package:coriander_player/utils.dart';
 import 'package:ffi/ffi.dart' as ffi;
 import 'package:path/path.dart' as path;
@@ -110,9 +111,18 @@ class PlaybackHealthMonitor {
 
 class BassPlayer implements OutputModeOperations {
   static const spectrumBinCount = 1024;
+  final void Function(String) _diagnose;
+  String? _libraryPath;
+  BassSourcePreparer? _sourcePreparer;
+  int _sourceRequest = 0;
+  final _sourceTasks = <Future<bool>>{};
 
-  late final ffi.DynamicLibrary _bassLib;
-  late final ffi.DynamicLibrary _bassWasapiLib;
+  static void _recordDiagnostic(String message) {
+    unawaited(RuntimeDiagnosticLog.instance.record(message));
+  }
+
+  ffi.DynamicLibrary? _bassLib;
+  ffi.DynamicLibrary? _bassWasapiLib;
   late final BASS.Bass _bass;
   late final BASS.BassWasapi _bassWasapi;
 
@@ -121,6 +131,16 @@ class BassPlayer implements OutputModeOperations {
   bool _isDecodeStream = false;
   ffi.Pointer<ffi.Float>? _fftBuffer;
   Float32List? _fftView;
+  bool _closed = false;
+  bool _freed = false;
+  bool _wantPlaying = false;
+  bool _endSignalled = false;
+  int _sourceGeneration = 0;
+  int _recoveryAttempts = 0;
+  Duration? _lastRecovery;
+  PlayerState? _publishedState;
+  final _nativeCallbacks = <ffi.NativeCallable<BASS.BassSyncProc>>[];
+  ExclusiveFailureReason? lastOutputModeFailure;
 
   /// 是否启用 wasapi 独占模式
   bool wasapiExclusive = false;
@@ -144,6 +164,47 @@ class BassPlayer implements OutputModeOperations {
       ? 0.0
       : _bass.BASS_ChannelBytes2Seconds(_fstream!,
           _bass.BASS_ChannelGetPosition(_fstream!, BASS.BASS_POS_BYTE));
+
+  void _publishState(PlayerState state) {
+    if (_closed || state == _publishedState) return;
+    _publishedState = state;
+    _playerStateStreamController.add(state);
+  }
+
+  void _watchNativeEvents(int handle) {
+    final generation = ++_sourceGeneration;
+    for (final type in [
+      BASS.BASS_SYNC_END,
+      BASS.BASS_SYNC_STALL,
+      BASS.BASS_SYNC_DEV_FAIL
+    ]) {
+      final callback = ffi.NativeCallable<BASS.BassSyncProc>.listener(
+          (int sync, int channel, int data, ffi.Pointer<ffi.Void> user) {
+        if (_closed ||
+            user.address != _sourceGeneration ||
+            channel != _fstream) {
+          return;
+        }
+        if (type == BASS.BASS_SYNC_END) {
+          _endSignalled = true;
+        } else {
+          final event = type == BASS.BASS_SYNC_DEV_FAIL
+              ? 'device-failed'
+              : data == 0
+                  ? 'buffer-stalled'
+                  : 'buffer-resumed';
+          _diagnose('[native playback] $event; generation=$generation');
+        }
+      });
+      final sync = _bass.BASS_ChannelSetSync(handle, type, 0,
+          callback.nativeFunction, ffi.Pointer.fromAddress(generation));
+      if (sync == 0) {
+        callback.close();
+      } else {
+        _nativeCallbacks.add(callback);
+      }
+    }
+  }
 
   PlayerState get playerState {
     if (_fstream == null) {
@@ -218,14 +279,17 @@ class BassPlayer implements OutputModeOperations {
     final bytes = _bass.BASS_ChannelGetData(
         handle, buffer.cast(), BASS.BASS_DATA_FFT2048);
     if (bytes <= 0 || bytes == 0xffffffff) return null;
-    bins.setRange(0, spectrumBinCount,
-        _fftView ??= buffer.asTypedList(spectrumBinCount));
+    bins.setRange(
+        0, spectrumBinCount, _fftView ??= buffer.asTypedList(spectrumBinCount));
     return rate;
   }
 
   void _updatePosition() {
+    if (_closed || _fstream == null) return;
     final progress = position;
     final state = playerState;
+    final stateError =
+        state == PlayerState.stopped ? _bass.BASS_ErrorGetCode() : 0;
     final anomaly = _health.observe(state, progress, _healthClock.elapsed);
     if (anomaly != null) {
       // BASS_DATA_AVAILABLE = 0 queries without consuming audio. Decoding
@@ -240,12 +304,44 @@ class BassPlayer implements OutputModeOperations {
           'bassLoad=${_bass.BASS_GetCPU().toStringAsFixed(1)}%; '
           'file=${path.basename(_fPath ?? "")}';
       LOGGER.w(message);
-      unawaited(RuntimeDiagnosticLog.instance.record(message));
+      _diagnose(message);
     }
     _positionStreamController.add(progress);
     if (state == PlayerState.stopped) {
+      final error = stateError;
+      final bytes =
+          _bass.BASS_ChannelGetPosition(_fstream!, BASS.BASS_POS_BYTE);
+      final end = _bass.BASS_ChannelGetLength(_fstream!, BASS.BASS_POS_BYTE);
+      final completed =
+          error == 0 && (_endSignalled || (end > 0 && bytes >= end));
       _positionUpdater.stop();
-      _playerStateStreamController.add(PlayerState.completed);
+      _wantPlaying = false;
+      _publishState(completed ? PlayerState.completed : PlayerState.stopped);
+      if (!completed) {
+        _diagnose(
+            '[playback stopped unexpectedly] error=$error; position=$bytes; length=$end');
+      }
+    } else {
+      _publishState(state);
+      if (state == PlayerState.playing) {
+        _recoveryAttempts = 0;
+        _lastRecovery = null;
+      } else if (state == PlayerState.pausedDevice &&
+          _wantPlaying &&
+          (_lastRecovery == null ||
+              _healthClock.elapsed - _lastRecovery! >=
+                  const Duration(seconds: 1))) {
+        _lastRecovery = _healthClock.elapsed;
+        if (_recoveryAttempts++ < 3) {
+          try {
+            _startDevice();
+          } catch (error) {
+            _diagnose('[device recovery] attempt=$_recoveryAttempts; $error');
+          }
+        } else {
+          _positionUpdater.stop();
+        }
+      }
     }
   }
 
@@ -281,12 +377,13 @@ class BassPlayer implements OutputModeOperations {
     }
   }
 
-  void _startDevice() {
+  void _startDevice({bool retry = true}) {
     if (_bass.BASS_Start() == BASS.FALSE) {
       switch (_bass.BASS_ErrorGetCode()) {
         case BASS.BASS_ERROR_INIT:
+          if (!retry) throw StateError('Audio device could not be initialized');
           _bassInit();
-          _startDevice();
+          _startDevice(retry: false);
           break;
         case BASS.BASS_ERROR_BUSY:
           throw const FormatException(
@@ -304,14 +401,15 @@ class BassPlayer implements OutputModeOperations {
   /// load bass.dll from the exe's path\\BASS
   /// ensure that there's bass.dll at path of .exe\\BASS
   /// leave the device's output freq as it is
-  BassPlayer() {
+  BassPlayer() : _diagnose = _recordDiagnostic {
     final bassLibPath = path.join(
       path.dirname(Platform.resolvedExecutable),
       "BASS",
       "bass.dll",
     );
     _bassLib = ffi.DynamicLibrary.open(bassLibPath);
-    _bass = BASS.Bass(_bassLib);
+    _libraryPath = bassLibPath;
+    _bass = BASS.Bass(_bassLib!);
 
     final bassWasapiLibPath = path.join(
       path.dirname(Platform.resolvedExecutable),
@@ -319,12 +417,17 @@ class BassPlayer implements OutputModeOperations {
       "basswasapi.dll",
     );
     _bassWasapiLib = ffi.DynamicLibrary.open(bassWasapiLibPath);
-    _bassWasapi = BASS.BassWasapi(_bassWasapiLib);
+    _bassWasapi = BASS.BassWasapi(_bassWasapiLib!);
 
     // load add-ons to avoid using os codec or support more format
     for (final plugin in BASS_PLUGINS) {
       final pluginPathP = plugin.toNativeUtf16() as ffi.Pointer<ffi.Char>;
-      final hplugin = _bass.BASS_PluginLoad(pluginPathP, BASS.BASS_UNICODE);
+      late final int hplugin;
+      try {
+        hplugin = _bass.BASS_PluginLoad(pluginPathP, BASS.BASS_UNICODE);
+      } finally {
+        ffi.malloc.free(pluginPathP);
+      }
 
       if (hplugin == 0) {
         switch (_bass.BASS_ErrorGetCode()) {
@@ -347,6 +450,16 @@ class BassPlayer implements OutputModeOperations {
       LOGGER.e("[bass init] $err");
     }
   }
+
+  BassPlayer.forTesting(BASS.Bass bass, BASS.BassWasapi wasapi,
+      {void Function(String)? diagnostics, String? libraryPath})
+      : _diagnose = diagnostics ?? _discardDiagnostic {
+    _bass = bass;
+    _bassWasapi = wasapi;
+    _libraryPath = libraryPath;
+  }
+
+  static void _discardDiagnostic(String _) {}
 
   OutputModeSwitchResult useExclusiveMode(bool exclusive) {
     final result = OutputModeSwitchCoordinator(this).switchMode(exclusive);
@@ -408,13 +521,10 @@ class BassPlayer implements OutputModeOperations {
 
   /// if setSource has been called once,
   /// it will pause current channel and free current stream.
-  void setSource(String path) {
-    _health.reset();
-    if (_wasapiInitialized) disposeWasapi();
-    if (_fstream != null) {
-      _positionUpdater.stop();
-      freeFStream();
-    }
+  void setSource(String path, {bool retryInitialization = true}) {
+    if (_closed) throw StateError('Player is closed');
+    _sourceRequest++;
+    final timings = OperationTimings('audio source', report: _diagnose);
     final pathPointer = path.toNativeUtf16() as ffi.Pointer<ffi.Void>;
 
     /// 设置 flags 为 BASS_UNICODE 才可以找到文件。
@@ -422,25 +532,33 @@ class BassPlayer implements OutputModeOperations {
         BASS.BASS_UNICODE | BASS.BASS_SAMPLE_FLOAT | BASS.BASS_ASYNCFILE;
     const exclusiveFlags = flags | BASS.BASS_STREAM_DECODE;
     final decode = wasapiExclusive;
-    final handle = _bass.BASS_StreamCreateFile(
-      BASS.FALSE,
-      pathPointer,
-      0,
-      0,
-      decode ? exclusiveFlags : flags,
-    );
+    late final int handle;
+    try {
+      handle = timings.time(
+          'open',
+          () => _bass.BASS_StreamCreateFile(
+                BASS.FALSE,
+                pathPointer,
+                0,
+                0,
+                decode ? exclusiveFlags : flags,
+              ));
+    } finally {
+      ffi.malloc.free(pathPointer);
+    }
 
     if (handle != 0) {
-      _fstream = handle;
-      _isDecodeStream = decode;
-      _fPath = path;
+      _adoptSource(handle, path, decode, timings);
     } else {
-      _fstream = null;
-      _fPath = null;
-      switch (_bass.BASS_ErrorGetCode()) {
+      final error = _bass.BASS_ErrorGetCode();
+      timings.finish(failed: true);
+      switch (error) {
         case BASS.BASS_ERROR_INIT:
+          if (!retryInitialization) {
+            throw StateError('Audio initialization failed: $error');
+          }
           _bassInit();
-          setSource(path);
+          setSource(path, retryInitialization: false);
           break;
         case BASS.BASS_ERROR_NOTAVAIL:
           throw const FormatException(
@@ -470,8 +588,85 @@ class BassPlayer implements OutputModeOperations {
           throw const FormatException("Could not initialize 3D support.");
         case BASS.BASS_ERROR_UNKNOWN:
           throw const FormatException("Some other mystery problem!");
+        default:
+          throw StateError('Cannot open audio: $error');
       }
     }
+  }
+
+  Future<bool> setSourceAsync(String path) {
+    if (_closed) return Future.value(false);
+    if (_libraryPath == null) {
+      setSource(path);
+      return Future.value(true);
+    }
+    final request = ++_sourceRequest;
+    late final Future<bool> task;
+    task = _prepareSource(path, request)
+        .whenComplete(() => _sourceTasks.remove(task));
+    _sourceTasks.add(task);
+    return task;
+  }
+
+  void cancelPendingSources() => _sourceRequest++;
+
+  Future<bool> _prepareSource(String path, int request) async {
+    final preparer = _sourcePreparer ??= BassSourcePreparer(_libraryPath!);
+    final decode = wasapiExclusive;
+    const flags =
+        BASS.BASS_UNICODE | BASS.BASS_SAMPLE_FLOAT | BASS.BASS_ASYNCFILE;
+    final clock = Stopwatch()..start();
+    final result = await preparer.open(path,
+        flags | (decode ? BASS.BASS_STREAM_DECODE : 0), _bass.BASS_GetDevice());
+    if (result == null) return false;
+    final (handle, error) = result;
+    if (_closed || request != _sourceRequest) {
+      if (handle != 0) await preparer.release(handle);
+      return false;
+    }
+    if (handle == 0) throw FormatException('无法打开歌曲（BASS $error）：$path');
+    final timings = OperationTimings('audio source', report: _diagnose);
+    timings.stages['background open'] = clock.elapsedMilliseconds;
+    _adoptSource(handle, path, decode, timings);
+    if (clock.elapsedMilliseconds >= 100) {
+      _diagnose(
+          '[audio source background] open=${clock.elapsedMilliseconds}ms');
+    }
+    return true;
+  }
+
+  void _adoptSource(
+      int handle, String path, bool decode, OperationTimings timings) {
+    try {
+      timings.time('release previous', () {
+        if (_wasapiInitialized) disposeWasapi();
+        _positionUpdater.stop();
+        freeFStream();
+      });
+    } catch (_) {
+      _bass.BASS_StreamFree(handle);
+      timings.finish(failed: true);
+      rethrow;
+    }
+    _fstream = handle;
+    _isDecodeStream = decode;
+    _fPath = path;
+    _endSignalled = false;
+    _health.reset();
+    _publishedState = null;
+    _watchNativeEvents(handle);
+    timings.finish();
+  }
+
+  Future<void> close() async {
+    _closed = true;
+    _sourceRequest++;
+    stopProgressUpdates();
+    await Future.wait(List.of(_sourceTasks))
+        .timeout(const Duration(seconds: 2));
+    free();
+    await _sourcePreparer?.close().timeout(const Duration(seconds: 2));
+    _sourcePreparer = null;
   }
 
   /// [BASS_ATTRIB_VOLDSP] attribute does have direct effect on decoding/recording channels.
@@ -495,7 +690,7 @@ class BassPlayer implements OutputModeOperations {
     }
   }
 
-  void _bassWasapiInit() {
+  void _bassWasapiInit({bool retry = true}) {
     if (_bassWasapi.BASS_WASAPI_Init(
           -1,
           0,
@@ -510,12 +705,20 @@ class BassPlayer implements OutputModeOperations {
       final errorCode = _bass.BASS_ErrorGetCode();
       switch (errorCode) {
         case BASS.BASS_ERROR_ALREADY:
+          if (!retry) {
+            throw const WasapiInitializationException(
+                ExclusiveFailureReason.initialization);
+          }
           disposeWasapi();
-          _bassWasapiInit();
+          _bassWasapiInit(retry: false);
           return;
         case BASS.BASS_ERROR_INIT:
+          if (!retry) {
+            throw const WasapiInitializationException(
+                ExclusiveFailureReason.initialization);
+          }
           _bassInit();
-          _bassWasapiInit();
+          _bassWasapiInit(retry: false);
           return;
         default:
           throw WasapiInitializationException(
@@ -567,11 +770,27 @@ class BassPlayer implements OutputModeOperations {
   /// start/resume channel
   ///
   /// do nothing if [setSource] hasn't been called
-  void start() {
+  void start({bool retryDevice = true}) {
     if (_fstream == null) return;
+    _wantPlaying = true;
+    lastOutputModeFailure = null;
 
     if (wasapiExclusive) {
-      return _startWasapiExclusive();
+      try {
+        _startWasapiExclusive();
+      } on WasapiInitializationException catch (error) {
+        final snapshot = captureSnapshot();
+        disposeWasapi();
+        rebuildFromSnapshot(
+            PlaybackSnapshot(
+                path: snapshot.path,
+                position: snapshot.position,
+                volume: snapshot.volume,
+                state: PlaybackSnapshotState.playing),
+            exclusive: false);
+        lastOutputModeFailure = error.reason;
+      }
+      return;
     }
     if (_bass.BASS_ChannelStart(_fstream!) == 0) {
       switch (_bass.BASS_ErrorGetCode()) {
@@ -581,14 +800,22 @@ class BassPlayer implements OutputModeOperations {
           throw const FormatException(
               "handle is a decoding channel, so cannot be played.");
         case BASS.BASS_ERROR_START:
+          if (!retryDevice) throw StateError('Audio device did not resume');
           _startDevice();
-          return start();
+          return start(retryDevice: false);
+        default:
+          throw StateError('Audio start failed: ${_bass.BASS_ErrorGetCode()}');
       }
     }
 
     _playerStateStreamController.add(playerState);
     _health.reset();
     _positionUpdater.start();
+  }
+
+  void stopProgressUpdates() {
+    _wantPlaying = false;
+    _positionUpdater.stop();
   }
 
   void _pause_wasapiExclusive() {
@@ -603,6 +830,7 @@ class BassPlayer implements OutputModeOperations {
   /// do nothing if [setSource] hasn't been called
   void pause() {
     if (_fstream == null) return;
+    _wantPlaying = false;
     _health.reset();
 
     if (wasapiExclusive) {
@@ -632,6 +860,7 @@ class BassPlayer implements OutputModeOperations {
   void seek(double position) {
     if (_fstream == null) return;
     _health.reset();
+    _endSignalled = false;
 
     if (_bass.BASS_ChannelSetPosition(
           _fstream!,
@@ -673,6 +902,12 @@ class BassPlayer implements OutputModeOperations {
               "Device streams (STREAMPROC_DEVICE) cannot be freed.");
       }
     }
+    _fstream = null;
+    _fPath = null;
+    for (final callback in _nativeCallbacks) {
+      callback.close();
+    }
+    _nativeCallbacks.clear();
   }
 
   /// Frees all resources used by the output device,
@@ -680,6 +915,9 @@ class BassPlayer implements OutputModeOperations {
   ///
   /// Also free the bass.dll.
   void free() {
+    if (_freed) return;
+    _closed = true;
+    _wantPlaying = false;
     _positionUpdater.stop();
     if (_wasapiInitialized || wasapiExclusive) disposeWasapi();
 
@@ -701,10 +939,18 @@ class BassPlayer implements OutputModeOperations {
       ffi.calloc.free(fftBuffer);
     }
 
-    _bassWasapiLib.close();
-    _bassLib.close();
+    _fstream = null;
+    _fPath = null;
+    for (final callback in _nativeCallbacks) {
+      callback.close();
+    }
+    _nativeCallbacks.clear();
+    if (_bassLib != null) _bass.BASS_PluginFree(0);
+    _bassWasapiLib?.close();
+    _bassLib?.close();
 
     _playerStateStreamController.close();
     _positionStreamController.close();
+    _freed = true;
   }
 }
