@@ -110,7 +110,7 @@ $bassArchives = @(
     @{ Name = 'bassdsd24.zip'; Url = 'https://www.un4seen.com/files/bassdsd24.zip'; Sha256 = '9E77EF048FA9BED4466A62B61CD5781CEB932FA8BEB2E144306DCA46CCDE445F' },
     @{ Name = 'bassflac24.zip'; Url = 'https://www.un4seen.com/files/bassflac24.zip'; Sha256 = '147280210F62A80E52094E1822E73A16FD3B1A8C9C857C24DCCA7DCFCB4FFA14' },
     @{ Name = 'bassmidi24.zip'; Url = 'https://www.un4seen.com/files/bassmidi24.zip'; Sha256 = '317EC770D71266B5294543D7C87CBBB39ABA38BC8BC623AF518A96C670392234' },
-    @{ Name = 'bassopus24.zip'; Url = 'https://www.un4seen.com/files/bassopus24.zip'; Sha256 = '1FB6E033289EA968CA1FD02DEA154A2E5D06BB9C2E33CDEDA277E63084D9AD20' },
+    @{ Name = 'bassopus24.zip'; Url = 'https://www.un4seen.com/files/bassopus24.zip'; Sha256 = 'FBF00BBC186ACB7F9DCF9E0EA2AE0109741074082F2D4D3AA38C2D603942C7C7' },
     @{ Name = 'basswv24.zip'; Url = 'https://www.un4seen.com/files/basswv24.zip'; Sha256 = '813801639BB140FA8F6BAA8AA03AEAC47225E1E876FE943367F91C38F79C1ECA' },
     @{ Name = 'basswasapi24.zip'; Url = 'https://www.un4seen.com/files/basswasapi24.zip'; Sha256 = '74B754A925FEDED1DDD6B8B7B1A37BDC9B185E86ABEBDD46B1A7E0FF67815779' }
 )
