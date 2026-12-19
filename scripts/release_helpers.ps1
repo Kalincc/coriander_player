@@ -75,6 +75,9 @@ function Compress-ReleaseIconFonts {
     }
     $assets = Join-Path $Bundle 'data\flutter_assets'
     $manifest = Get-Content -LiteralPath (Join-Path $assets 'FontManifest.json') -Raw | ConvertFrom-Json
+    # Windows PowerShell on CI can prefix the first codepoint with a UTF-8 BOM.
+    # Only decimal digits and spaces go to font-subset. Keep this local to the function.
+    $OutputEncoding = [System.Text.Encoding]::ASCII
     foreach ($entry in $manifest) {
         $family = $entry.family
         if ($family -notmatch '^(MaterialIcons|packages/material_symbols_icons/MaterialSymbols(Outlined|Rounded|Sharp))$') { continue }

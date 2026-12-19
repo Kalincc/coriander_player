@@ -1,8 +1,8 @@
 # Coriander Player：一款使用 Material You 配色的本地音乐播放器。
 
-## Windows 下载 · [v1.5.1-kalin.25](https://github.com/Kalincc/coriander_player/releases/tag/v1.5.1-kalin.25)
+## Windows 下载 · [v1.5.1-kalin.26](https://github.com/Kalincc/coriander_player/releases/tag/v1.5.1-kalin.26)
 
-[下载安装版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.25/Coriander.Player.1.5.1-kalin.25.Setup.exe) · [下载便携版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.25/Coriander.Player.1.5.1-kalin.25.Portable.zip) · [SHA-256 校验文件](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.25/SHA256SUMS.txt)
+[下载安装版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.26/Coriander.Player.1.5.1-kalin.26.Setup.exe) · [下载便携版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.26/Coriander.Player.1.5.1-kalin.26.Portable.zip) · [SHA-256 校验文件](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.26/SHA256SUMS.txt)
 
 > 使用 `1.5.1-kalin.23` 安装版时，建议先保存更改，手动下载安装包，确认旧版进程完全退出后再覆盖安装。旧版退出卡住时，应用内更新也可能无法完成。
 
@@ -178,7 +178,7 @@ Windows 开发环境可运行 `powershell -NoProfile -ExecutionPolicy Bypass -Fi
 Windows 完整便携包请按 [Release 工作流](.github/workflows/release.yml) 配置 Flutter、Rust 和 Visual Studio C++ 构建环境，在仓库根目录执行以下命令。脚本会重建 `build\release-work` 和 `dist`，标签须与 `pubspec.yaml` 版本一致。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package_windows.ps1 -Tag v1.5.1-kalin.25
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package_windows.ps1 -Tag v1.5.1-kalin.26
 ```
 
 脚本会编译播放器和固定版本的 [desktop_lyric](https://github.com/Ferry-200/desktop_lyric.git)，自动应用通信和运行库补丁，裁剪图标字体并校验 BASS 插件。两个 EXE 同在根目录，歌词资源保存在 `desktop_lyric\data`，歌词插件以 `lyric_` 开头。请保留整个目录结构。
