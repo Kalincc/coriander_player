@@ -75,9 +75,6 @@ function Compress-ReleaseIconFonts {
     }
     $assets = Join-Path $Bundle 'data\flutter_assets'
     $manifest = Get-Content -LiteralPath (Join-Path $assets 'FontManifest.json') -Raw | ConvertFrom-Json
-    # Windows PowerShell on CI can prefix the first codepoint with a UTF-8 BOM.
-    # Only decimal digits and spaces go to font-subset. Keep this local to the function.
-    $OutputEncoding = [System.Text.Encoding]::ASCII
     foreach ($entry in $manifest) {
         $family = $entry.family
         if ($family -notmatch '^(MaterialIcons|packages/material_symbols_icons/MaterialSymbols(Outlined|Rounded|Sharp))$') { continue }
@@ -89,7 +86,8 @@ function Compress-ReleaseIconFonts {
         if (!$codes.Count -or $entry.fonts.Count -ne 1) { continue }
         $font = Join-Path $assets $entry.fonts[0].asset
         $before = (Get-Item -LiteralPath $font).Length
-        ($codes -join ' ') | & (Join-Path $tools 'font-subset.exe') "$font.subset" $font
+        & (Join-Path $sdkBin 'cache\dart-sdk\bin\dart.exe') (Join-Path $PSScriptRoot 'subset_icons.dart') `
+            (Join-Path $tools 'font-subset.exe') "$font.subset" $font ($codes -join ' ')
         if ($LASTEXITCODE -ne 0) { throw "Font subsetting failed: $family" }
         $after = (Get-Item -LiteralPath "$font.subset").Length
         if ($after -le 0) { throw "Empty font subset: $family" }
