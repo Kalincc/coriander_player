@@ -77,6 +77,7 @@ if (-not (Test-Path -LiteralPath $playerRelease -PathType Container)) {
     throw "Player Release directory not found: $playerRelease"
 }
 Copy-Item -Path (Join-Path $playerRelease '*') -Destination $stageRoot -Recurse -Force
+Compress-ReleaseIconFonts -Project $repositoryRoot -Bundle $stageRoot
 Invoke-Checked 'dart' 'compile' 'exe' (Join-Path $repositoryRoot 'tool\update_handoff.dart') '-o' (Join-Path $stageRoot 'coriander_update_handoff.exe')
 
 $desktopLyricSource = Join-Path $workRoot 'desktop_lyric-src'
@@ -85,6 +86,10 @@ Invoke-Checked 'git' '-C' $desktopLyricSource 'fetch' '--depth' '1' 'origin' '53
 Invoke-Checked 'git' '-C' $desktopLyricSource 'checkout' '--detach' 'FETCH_HEAD'
 Invoke-Checked 'powershell' '-NoProfile' '-ExecutionPolicy' 'Bypass' '-File' `
     (Join-Path $repositoryRoot 'scripts\patch_desktop_lyric_protocol.ps1') `
+    '-Path' $desktopLyricSource
+
+Invoke-Checked 'powershell' '-NoProfile' '-ExecutionPolicy' 'Bypass' '-File' `
+    (Join-Path $repositoryRoot 'scripts\patch_desktop_lyric_runtime.ps1') `
     '-Path' $desktopLyricSource
 
 Push-Location $desktopLyricSource
@@ -100,9 +105,8 @@ $desktopLyricRelease = Join-Path $desktopLyricSource 'build\windows\x64\runner\R
 if (-not (Test-Path -LiteralPath $desktopLyricRelease -PathType Container)) {
     throw "Desktop lyric Release directory not found: $desktopLyricRelease"
 }
-$desktopLyricTarget = Join-Path $stageRoot 'desktop_lyric'
-New-Item -ItemType Directory -Path $desktopLyricTarget -Force | Out-Null
-Copy-Item -Path (Join-Path $desktopLyricRelease '*') -Destination $desktopLyricTarget -Recurse -Force
+Copy-DesktopLyricBundle -Source $desktopLyricRelease -Root $stageRoot
+Compress-ReleaseIconFonts -Project $desktopLyricSource -Bundle (Join-Path $stageRoot 'desktop_lyric')
 
 $bassArchives = @(
     @{ Name = 'bass24.zip'; Url = 'https://www.un4seen.com/files/bass24.zip'; Sha256 = '3A03EC9A33D0F4F9D167660DA51C8BB1432E8977496995455AB137277D69636E' },

@@ -434,6 +434,13 @@ class BassPlayer implements OutputModeOperations {
     _bassLib = ffi.DynamicLibrary.open(bassLibPath);
     _libraryPath = bassLibPath;
     _bass = BASS.Bass(_bassLib!);
+    // Configure once before opening streams. Decode-only WASAPI streams
+    // have no BASS playback buffer. Preserve a larger existing setting.
+    if (_bass.BASS_GetConfig(BASS.BASS_CONFIG_BUFFER) < 1000 &&
+        _bass.BASS_SetConfig(BASS.BASS_CONFIG_BUFFER, 1000) == BASS.FALSE) {
+      _diagnose(
+          '[playback buffer] configuration failed: ${_bass.BASS_ErrorGetCode()}');
+    }
 
     final bassWasapiLibPath = path.join(
       path.dirname(Platform.resolvedExecutable),

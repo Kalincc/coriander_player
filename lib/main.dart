@@ -122,5 +122,20 @@ Future<void> main() async {
 
   await initWindow();
 
+  // Capture the slowest frame per batch, without a polling timer or per-frame I/O.
+  final clock = Stopwatch()..start();
+  var nextReport = 0;
+  WidgetsBinding.instance.addTimingsCallback((frames) {
+    if (frames.isEmpty || clock.elapsedMilliseconds < nextReport) return;
+    final worst = frames.reduce((a, b) => a.totalSpan > b.totalSpan ? a : b);
+    if (worst.totalSpan.inMilliseconds < 250) return;
+    nextReport = clock.elapsedMilliseconds + 5000;
+    final pref = AppPreference.instance.nowPlayingPagePref;
+    unawaited(RuntimeDiagnosticLog.instance.record(
+        '[slow frame] total=${worst.totalSpan.inMilliseconds}ms; '
+        'build=${worst.buildDuration.inMilliseconds}ms; raster=${worst.rasterDuration.inMilliseconds}ms; '
+        'vsyncDelay=${worst.vsyncOverhead.inMilliseconds}ms; '
+        'style=${pref.spectrum.value.style.name}; fpsLimit=${pref.visual.value.fps}; stars=${pref.visual.value.stars}'));
+  });
   runApp(Entry(welcome: welcome));
 }

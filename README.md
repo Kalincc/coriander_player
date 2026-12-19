@@ -1,18 +1,25 @@
 # Coriander Player：一款使用 Material You 配色的本地音乐播放器。
 
-## Windows 下载 · [v1.5.1-kalin.24](https://github.com/Kalincc/coriander_player/releases/tag/v1.5.1-kalin.24)
+## Windows 下载 · [v1.5.1-kalin.25](https://github.com/Kalincc/coriander_player/releases/tag/v1.5.1-kalin.25)
 
-[下载安装版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.24/Coriander.Player.1.5.1-kalin.24.Setup.exe) · [下载便携版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.24/Coriander.Player.1.5.1-kalin.24.Portable.zip) · [SHA-256 校验文件](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.24/SHA256SUMS.txt)
+[下载安装版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.25/Coriander.Player.1.5.1-kalin.25.Setup.exe) · [下载便携版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.25/Coriander.Player.1.5.1-kalin.25.Portable.zip) · [SHA-256 校验文件](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.25/SHA256SUMS.txt)
 
 > 使用 `1.5.1-kalin.23` 安装版时，建议先保存更改，手动下载安装包，确认旧版进程完全退出后再覆盖安装。旧版退出卡住时，应用内更新也可能无法完成。
 
 ### 本版更新
 
-- 修复部分歌曲播到末尾后停住的问题。播放引擎已停止、没有报错且进度接近结尾时，会短暂等待结束或设备异常通知，再按当前播放模式处理。修复停播后点击播放无法重播的问题。
-- 修复 Windows 系统媒体控件在退出时可能一直等待的问题，避免点击关闭后窗口仍在、切歌和重播失效。退出日志会记录各阶段的等待情况。
-- 轻柔呼吸和镜头推拉均改为 6 秒一轮，缩放范围分别为 80%–100% 和 100%–120%。三种动态封面均采用圆形裁剪和柔和边缘光。
-- 提高圆形频谱和环形波浪的中等幅值响应，空间充足时最大伸展长度可达上版的两倍。窗口较小时会压缩峰值以适应布局。
-- 减少频谱绘制、进度刷新和历史保存中的重复工作，限制封面缓存大小，并行加载歌词搜索索引和历史记录。
+- 精简图标字体，主程序和桌面歌词共用 Flutter 引擎与国际化数据。桌面歌词保留独立窗口和插件。
+- 新增「封面环绕」「双侧声场」和可独立开启的「粒子星海」。双侧声场使用同一组频谱数据镜像显示。
+- 在播放详情页的「频谱可视化 → 高级设置」中可调整高度、密度、灵敏度、平滑程度、不透明度、颜色、峰值、对称排列及帧率上限。
+- 共享播放的缓冲目标从 500 毫秒提高到 1000 毫秒。检测到明显停顿或频谱采样耗时偏长时，临时降低频谱刷新率，并记录严重慢帧和频谱采样耗时，便于排查偶发卡顿。
+
+**便携版升级**请完整解压到新文件夹。桌面歌词组件位置已调整，直接覆盖旧文件夹会留下旧版运行库。
+
+## 播放详情页频谱
+
+共享模式下点击右上角的频谱图标。选「封面环绕」可让频谱沿圆角方框向外伸展，搭配静止封面最贴合。选「双侧声场」可在封面两侧显示镜像频谱，两侧使用同一组数据。独立的「粒子星海」默认关闭，可以搭配任意样式，也可将主频谱设为「关闭」只保留星海。
+
+「高级设置」可调高度、密度、灵敏度、平滑程度、不透明度、配色、峰值、对称排列和帧率上限。点击「应用」保存。想减少绘制开销时，可选 15 FPS 和 24 或 36 个频带。独占模式不读取频谱。
 
 ## 本 fork 的播放数据与升级说明
 
@@ -32,7 +39,7 @@
 - 支持读取音频标签中的本地 LRC 和 Apple/iTunes TTML（逐行、逐字）歌词。
 - 调整正在播放歌曲详情页，使当前歌词在可视区域内垂直居中。
 - 点击播放详情页右上角的唱片按钮可切换封面动效。静止模式保留圆角方形封面，轻柔呼吸（默认）和镜头推拉每 3 秒改变一次缩放方向，唱片旋转每 32 秒转一圈。暂停时动效冻结，恢复播放后继续。
-- 「频谱可视化」可选柱状图、镜像反射、圆形、流动波浪或环形波浪，粒子可单独关闭。频谱默认关闭，只在共享模式（`Shrd`）下随播放刷新，位于封面和歌词背后；切换到独占模式会恢复原背景，切回共享模式时保留样式选择。
+- 「频谱可视化」可选柱状图、镜像反射、圆形、流动波浪、环形波浪、封面环绕或双侧声场，粒子可单独关闭。频谱默认关闭，只在共享模式（`Shrd`）下随播放刷新，位于封面和歌词背后；切换到独占模式会恢复原背景，切回共享模式时保留样式选择。
 - 专辑导航支持“无分类”和“按艺术家分类”，方便快速筛选艺术家。
 - 专辑页右上的视图菜单可在列表、紧凑表格和大封面墙之间切换。封面墙支持原有的分类、艺术家筛选和排序，点击封面进入专辑详情；正常退出时保存视图选择。
 - 合并同一艺术家的繁体和简体名称，界面统一显示简体名称，同时保留音频文件中的原始艺术家标签。
@@ -167,11 +174,15 @@ Windows 开发环境可运行 `powershell -NoProfile -ExecutionPolicy Bypass -Fi
 2. 如果你提交 PR，由于我正在学习相关知识，可能会在处理 PR 时和你沟通如何操作分支之类的问题。
 
 ## 编译
-1. 开发 flutter 需要的环境
-2. 需要编译 Coriander Player（本仓库）软件本体和 [desktop_lyric](https://github.com/Ferry-200/desktop_lyric.git)。`desktop_lyric` 也是 Flutter 应用。
-3. 编译 `desktop_lyric` 前，先在本仓库根目录执行：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/patch_desktop_lyric_protocol.ps1 -Path <desktop_lyric源码目录>`。该步骤把进程通信改为按行解析，避免切歌时标题、歌手和专辑信息滞后；发布包会自动应用此补丁。
-4. 要把得到的 desktop_lyric 产物放在软件目录的 `desktop_lyric/` 目录下
-5. 编译后要把 BASS 库的 64 位的 `bass.dll`, `bassape.dll`, `bassdsd.dll`, `bassflac.dll`, `bassmidi.dll`, `bassopus.dll`, `basswv.dll`, `basswasapi.dll` 放在软件目录的 `BASS` 文件夹下
+
+Windows 完整便携包请按 [Release 工作流](.github/workflows/release.yml) 配置 Flutter、Rust 和 Visual Studio C++ 构建环境，在仓库根目录执行以下命令。脚本会重建 `build\release-work` 和 `dist`，标签须与 `pubspec.yaml` 版本一致。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package_windows.ps1 -Tag v1.5.1-kalin.25
+```
+
+脚本会编译播放器和固定版本的 [desktop_lyric](https://github.com/Ferry-200/desktop_lyric.git)，自动应用通信和运行库补丁，裁剪图标字体并校验 BASS 插件。两个 EXE 同在根目录，歌词资源保存在 `desktop_lyric\data`，歌词插件以 `lyric_` 开头。请保留整个目录结构。
+
 
 ## 歌词特性解释
 1. lrc歌词的间奏识别   

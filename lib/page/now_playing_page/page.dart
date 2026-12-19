@@ -65,6 +65,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final spectrum = AppPreference.instance.nowPlayingPagePref.spectrum;
+    final visual = AppPreference.instance.nowPlayingPagePref.visual;
 
     return Scaffold(
       appBar: PreferredSize(
@@ -84,6 +85,11 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                 },
               ),
               SpectrumMenu(
+                visual: visual,
+                onVisual: (v) {
+                  visual.value = v;
+                  unawaited(AppPreference.instance.save());
+                },
                 options: spectrum,
                 exclusive: playbackService.wasapiExclusive,
                 onChanged: (value) {
@@ -106,6 +112,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
           alignment: AlignmentDirectional.center,
           children: [
             NowPlayingSpectrum(
+              visual: visual,
               cover: _spectrumCover,
               options: spectrum,
               exclusive: playbackService.wasapiExclusive,

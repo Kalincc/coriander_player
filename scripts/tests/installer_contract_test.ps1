@@ -25,4 +25,18 @@ if (-not $runSection.Contains('Check: IsAppUpdate')) {
     throw 'The update-only relaunch entry is missing.'
 }
 
+# The update must reclaim the old runtime without deleting other lyric assets.
+$cleanup = [regex]::Match($content, '(?ms)^\[InstallDelete\].*?(?=^\[|\z)').Value
+$actual = @($cleanup -split '\r?\n' | Where-Object { $_ -match '^Type:' })
+$expected = @(
+    'desktop_lyric.exe',
+    'flutter_windows.dll',
+    'data\icudtl.dat',
+    'window_manager_plugin.dll',
+    'screen_retriever_plugin.dll'
+) | ForEach-Object { 'Type: files; Name: "{app}\desktop_lyric\' + $_ + '"' }
+if (!$actual.Count -or (Compare-Object $expected $actual)) {
+    throw 'Legacy cleanup must target only the obsolete desktop lyric files.'
+}
+
 Write-Output 'installer_contract_test: PASS'

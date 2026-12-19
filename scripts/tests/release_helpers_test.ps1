@@ -59,8 +59,14 @@ try {
         'BASS\bassopus.dll',
         'BASS\basswasapi.dll',
         'BASS\basswv.dll',
-        'desktop_lyric\desktop_lyric.exe',
-        'desktop_lyric\flutter_windows.dll'
+        'data\app.so',
+        'data\icudtl.dat',
+        'data\flutter_assets\FontManifest.json',
+        'desktop_lyric.exe',
+        'lyric_screen_retriever_plugin.dll',
+        'lyric_window_manager_plugin.dll',
+        'desktop_lyric\data\app.so',
+        'desktop_lyric\data\flutter_assets\FontManifest.json'
     )
     New-Item -ItemType Directory -Path (Join-Path $completeRoot 'data') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $completeRoot 'desktop_lyric\data') -Force | Out-Null
@@ -70,6 +76,27 @@ try {
         Set-Content -LiteralPath $filePath -Value '' -NoNewline
     }
     Assert-ReleaseLayout $completeRoot
+
+    $source = Join-Path $fixtureRoot 'lyric'
+    New-Item -ItemType Directory -Path "$source\data\flutter_assets" -Force | Out-Null
+    Set-Content "$source\flutter_windows.dll" 'other engine'
+    Assert-Throws { Copy-DesktopLyricBundle $source $completeRoot }
+    Copy-Item "$completeRoot\flutter_windows.dll" $source -Force
+    Set-Content "$source\data\icudtl.dat" 'other ICU'
+    Assert-Throws { Copy-DesktopLyricBundle $source $completeRoot }
+    Copy-Item "$completeRoot\data\icudtl.dat" "$source\data" -Force
+    Set-Content "$source\data\app.so" 'lyrics'
+    Set-Content "$source\data\flutter_assets\FontManifest.json" '[]'
+    $stage = Join-Path $fixtureRoot 'stage'
+    New-Item -ItemType Directory -Path "$stage\data" -Force | Out-Null
+    Copy-Item "$source\flutter_windows.dll" $stage
+    Copy-Item "$source\data\icudtl.dat" "$stage\data"
+    Set-Content "$source\desktop_lyric.exe" 'runner'
+    Copy-DesktopLyricBundle $source $stage
+    Assert-Equal (Get-Content "$stage\desktop_lyric\data\app.so") 'lyrics'
+    Assert-Equal (Get-Content "$stage\desktop_lyric.exe") 'runner'
+    Copy-Item "$source\flutter_windows.dll" "$completeRoot\desktop_lyric"
+    Assert-Throws { Assert-ReleaseLayout $completeRoot }
 
     Write-Output 'release_helpers_test: PASS'
 }

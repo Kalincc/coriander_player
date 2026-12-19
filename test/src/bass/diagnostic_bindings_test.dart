@@ -42,6 +42,13 @@ void main() {
     final library = ffi.DynamicLibrary.open(nativePath!);
     try {
       final bass = Bass(library);
+      final original = bass.BASS_GetConfig(BASS_CONFIG_BUFFER);
+      try {
+        expect(bass.BASS_SetConfig(BASS_CONFIG_BUFFER, 1000), TRUE);
+        expect(bass.BASS_GetConfig(BASS_CONFIG_BUFFER), 1000);
+      } finally {
+        bass.BASS_SetConfig(BASS_CONFIG_BUFFER, original);
+      }
       expect(bass.BASS_GetCPU(), greaterThanOrEqualTo(0));
       expect(bass.BASS_ChannelGetData(0, ffi.nullptr, 0), 0xffffffff);
       expect(bass.BASS_ErrorGetCode(), BASS_ERROR_HANDLE);

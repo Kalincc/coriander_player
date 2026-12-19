@@ -48,15 +48,82 @@ enum SpectrumStyle {
   mirror('镜像反射'),
   circle('圆形'),
   wave('流动波浪'),
-  ripple('环形波浪');
+  ripple('环形波浪'),
+  frame('封面环绕'),
+  sides('双侧声场');
 
-  bool get surroundsCover => this == circle || this == ripple;
+  bool get surroundsCover =>
+      this == circle || this == ripple || this == frame || this == sides;
 
   const SpectrumStyle(this.label);
   final String label;
 }
 
 typedef SpectrumOptions = ({SpectrumStyle style, bool particles});
+
+enum SpectrumPalette {
+  theme('主题色'),
+  duo('主题双色'),
+  custom('自定义单色'),
+  rainbow('彩虹渐变'),
+  mono('黑白极简');
+
+  const SpectrumPalette(this.label);
+  final String label;
+}
+
+class SpectrumSettings {
+  const SpectrumSettings(
+      {this.height = 100,
+      this.density = 48,
+      this.gain = 100,
+      this.smoothing = 50,
+      this.opacity = 100,
+      this.fps = 30,
+      this.stars = false,
+      this.peaks = true,
+      this.symmetric = true,
+      this.palette = SpectrumPalette.theme,
+      this.color = 0xff5264ba});
+  final int height, density, gain, smoothing, opacity, fps, color;
+  final bool stars, peaks, symmetric;
+  final SpectrumPalette palette;
+  Map<String, Object> toMap() => {
+        'height': height,
+        'density': density,
+        'gain': gain,
+        'smoothing': smoothing,
+        'opacity': opacity,
+        'fps': fps,
+        'stars': stars,
+        'peaks': peaks,
+        'symmetric': symmetric,
+        'palette': palette.name,
+        'color': color
+      };
+  factory SpectrumSettings.fromMap(Map m) {
+    int read(String key, int min, int max, int fallback) {
+      final v = m[key];
+      return v is int && v >= min && v <= max ? v : fallback;
+    }
+
+    final n = read('density', 24, 72, 48);
+    return SpectrumSettings(
+        height: read('height', 40, 180, 100),
+        density: const [24, 36, 48, 60, 72].contains(n) ? n : 48,
+        gain: read('gain', 50, 200, 100),
+        smoothing: read('smoothing', 0, 100, 50),
+        opacity: read('opacity', 10, 150, 100),
+        fps: m['fps'] == 15 ? 15 : 30,
+        stars: m['stars'] == true,
+        peaks: m['peaks'] != false,
+        symmetric: m['symmetric'] != false,
+        color: read('color', 0xff000000, 0xffffffff, 0xff5264ba),
+        palette: SpectrumPalette.values.firstWhere(
+            (v) => v.name == m['palette'],
+            orElse: () => SpectrumPalette.theme));
+  }
+}
 
 class NowPlayingPagePreference extends ChangeNotifier {
   NowPlayingViewMode nowPlayingViewMode;
@@ -67,6 +134,7 @@ class NowPlayingPagePreference extends ChangeNotifier {
   bool showTranslation;
   final ValueNotifier<CoverMotion> coverMotion;
   final ValueNotifier<SpectrumOptions> spectrum;
+  final ValueNotifier<SpectrumSettings> visual;
   final Map<String, int> _lyricOffsetsByPath;
   String? _activeAudioPath;
 
@@ -79,8 +147,10 @@ class NowPlayingPagePreference extends ChangeNotifier {
     this.showTranslation = true,
     Map<String, int> lyricOffsetsByPath = const {},
     CoverMotion coverMotion = CoverMotion.breathe,
+    SpectrumSettings visual = const SpectrumSettings(),
     SpectrumOptions spectrum = (style: SpectrumStyle.off, particles: true),
-  })  : spectrum = ValueNotifier(spectrum),
+  })  : visual = ValueNotifier(visual),
+        spectrum = ValueNotifier(spectrum),
         coverMotion = ValueNotifier(coverMotion),
         lyricOffsetMs = clampLyricOffsetMs(lyricOffsetMs),
         _lyricOffsetsByPath = {
@@ -96,6 +166,7 @@ class NowPlayingPagePreference extends ChangeNotifier {
         "lyricOffsetMs": lyricOffsetMs,
         "showTranslation": showTranslation,
         "coverMotion": coverMotion.value.name,
+        "spectrumSettings": visual.value.toMap(),
         "spectrumStyle": spectrum.value.style.name,
         "spectrumParticles": spectrum.value.particles,
         "lyricOffsetsByPath": Map<String, int>.from(_lyricOffsetsByPath),
@@ -118,6 +189,8 @@ class NowPlayingPagePreference extends ChangeNotifier {
         (mode) => mode.name == map['coverMotion'],
         orElse: () => CoverMotion.breathe,
       ),
+      visual: SpectrumSettings.fromMap(
+          map["spectrumSettings"] is Map ? map["spectrumSettings"] : const {}),
       spectrum: (
         style: SpectrumStyle.values.firstWhere(
           (style) => style.name == map['spectrumStyle'],
@@ -169,6 +242,7 @@ class NowPlayingPagePreference extends ChangeNotifier {
   void dispose() {
     coverMotion.dispose();
     spectrum.dispose();
+    visual.dispose();
     super.dispose();
   }
 }

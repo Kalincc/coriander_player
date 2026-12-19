@@ -11,6 +11,164 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('spectrum settings survive restart and reject invalid ranges', () {
+    final pref = NowPlayingPagePreference.fromMap({
+      'nowPlayingViewMode': 'withLyric',
+      'lyricTextAlign': 'left',
+      'spectrumStyle': 'frame',
+      'spectrumSettings': {
+        'stars': true,
+        'density': 72,
+        'palette': 'custom',
+        'color': 0xff345678,
+        'fps': 15,
+        'gain': 170,
+        'opacity': 75
+      }
+    });
+    final restored = NowPlayingPagePreference.fromMap(pref.toMap());
+    expect(restored.visual.value.toMap(), pref.visual.value.toMap());
+    expect(restored.spectrum.value.style, SpectrumStyle.frame);
+    expect(restored.visual.value.stars, isTrue);
+    expect(restored.visual.value.color, 0xff345678);
+    expect(
+        SpectrumSettings.fromMap(
+            {'density': 65, 'gain': 900, 'palette': 'oops'}).toMap(),
+        const SpectrumSettings().toMap());
+    pref.dispose();
+    restored.dispose();
+  });
+  testWidgets('frame and sides grow outside cover and keep a single FFT read',
+      (tester) async {
+    final fixture = _SpectrumFixture();
+    addTearDown(fixture.dispose);
+    fixture.visual.value =
+        const SpectrumSettings(density: 72, palette: SpectrumPalette.duo);
+    fixture.options.value = (style: SpectrumStyle.frame, particles: false);
+    await tester.pumpWidget(MaterialApp(home: fixture.page()));
+    await tester.pump();
+    fixture.positions.add(.1);
+    await tester.pump();
+    for (final style in [SpectrumStyle.frame, SpectrumStyle.sides]) {
+      fixture.options.value = (style: style, particles: false);
+      await tester.pump();
+      final lines =
+          _calls(_draw(tester), #drawRawPoints).single[1] as Float32List;
+      expect(lines.length, 144 * 4);
+      final cover = fixture.cover.value!.rect;
+      for (int i = 0; i < lines.length; i += 4) {
+        final a = Offset(lines[i], lines[i + 1]),
+            b = Offset(lines[i + 2], lines[i + 3]);
+        expect(cover.contains(a), isFalse);
+        expect((b - cover.center).distance,
+            greaterThan((a - cover.center).distance));
+        if (style == SpectrumStyle.sides) expect(a.dy, b.dy);
+      }
+    }
+    expect(fixture.reads, 1);
+  });
+  testWidgets('star background alone, rate cap, settings apply and reset',
+      (tester) async {
+    final fixture = _SpectrumFixture();
+    addTearDown(fixture.dispose);
+    await tester.pumpWidget(MaterialApp(home: fixture.page()));
+    Future<void> choose(String name) async {
+      await tester.tap(find.byTooltip('频谱可视化'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(name));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('粒子星海');
+    expect(fixture.visual.value.stars, isTrue);
+    await choose('高级设置');
+    await tester.ensureVisible(find.text('主题色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('主题色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自定义单色').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('15 FPS'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15 FPS'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+    expect(fixture.visual.value.fps, 15);
+    expect(fixture.visual.value.palette, SpectrumPalette.custom);
+    fixture.positions.add(.1);
+    fixture.positions.add(.11);
+    await tester.pump();
+    expect(fixture.reads, 1);
+    expect(_calls(_draw(tester), #drawCircle), isNotEmpty);
+    fixture.exclusive.value = true;
+    await tester.pump();
+    expect(fixture.positions.hasListener, isFalse);
+    fixture.exclusive.value = false;
+    await tester.pump();
+    await choose('高级设置');
+    await tester.tap(find.text('恢复默认'));
+    await tester.pump();
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+    expect(fixture.visual.value.stars, isFalse);
+    expect(fixture.positions.hasListener, isFalse);
+  });
+
+  testWidgets(
+      'wave and rotating cover share playback without extra FFT on animation frames',
+      (tester) async {
+    final pref = NowPlayingPagePreference(
+        NowPlayingViewMode.onlyMain, LyricTextAlign.left, 22, 18,
+        coverMotion: CoverMotion.record,
+        spectrum: (style: SpectrumStyle.wave, particles: true));
+    final fixture = _SpectrumFixture();
+    addTearDown(pref.dispose);
+    addTearDown(fixture.dispose);
+    var reads = 0;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Stack(
+                key: fixture.cover.canvasKey,
+                fit: StackFit.expand,
+                children: [
+          NowPlayingSpectrum(
+              visual: pref.visual,
+              options: pref.spectrum,
+              exclusive: fixture.exclusive,
+              positions: fixture.positions.stream,
+              playerStates: fixture.states.stream,
+              readSpectrum: (bins) {
+                reads++;
+                bins.fillRange(0, bins.length, .15);
+                return 44100;
+              },
+              fallback: const SizedBox(),
+              cover: fixture.cover),
+          MovingCover(
+              geometry: fixture.cover,
+              preference: pref,
+              exclusive: fixture.exclusive,
+              states: fixture.states.stream,
+              initialState: PlayerState.playing,
+              child: const ColoredBox(color: Colors.blue))
+        ]))));
+    fixture.positions.add(.1);
+    await tester.pump();
+    expect(_calls(_draw(tester), #drawPath), hasLength(6));
+    await tester.pump(const Duration(seconds: 2));
+    expect(reads, 1);
+    expect(
+        tester
+            .widget<RotationTransition>(find.descendant(
+                of: find.byType(MovingCover),
+                matching: find.byType(RotationTransition)))
+            .turns
+            .value,
+        closeTo(.0625, .001));
+  });
   test('ring gain doubles the peak and keeps adjacent levels distinct', () {
     expect(SpectrumRing.extension(1, .28), closeTo(.28, 1e-9));
     expect(SpectrumRing.extension(.5, .28), closeTo(.1568, 1e-9));
@@ -323,6 +481,7 @@ List<List<dynamic>> _calls(TestRecordingCanvas canvas, Symbol method) =>
         .toList();
 
 class _SpectrumFixture {
+  final visual = ValueNotifier(const SpectrumSettings());
   final options = ValueNotifier<SpectrumOptions>(
       (style: SpectrumStyle.off, particles: true));
   final exclusive = ValueNotifier(false);
@@ -336,6 +495,8 @@ class _SpectrumFixture {
   Widget page() => Scaffold(
         appBar: AppBar(actions: [
           SpectrumMenu(
+            visual: visual,
+            onVisual: (v) => visual.value = v,
             options: options,
             exclusive: exclusive,
             onChanged: (value) => options.value = value,
@@ -346,6 +507,7 @@ class _SpectrumFixture {
           final side = constraints.maxWidth > 928 ? 200.0 : 140.0;
           return Stack(key: cover.canvasKey, fit: StackFit.expand, children: [
             NowPlayingSpectrum(
+              visual: visual,
               cover: cover,
               options: options,
               exclusive: exclusive,
@@ -384,6 +546,7 @@ class _SpectrumFixture {
       );
 
   Future<void> dispose() async {
+    visual.dispose();
     options.dispose();
     exclusive.dispose();
     cover.dispose();

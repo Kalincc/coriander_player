@@ -140,7 +140,6 @@ class DesktopLyricService extends ChangeNotifier {
 
     final desktopLyricPath = path.join(
       path.dirname(Platform.resolvedExecutable),
-      "desktop_lyric",
       'desktop_lyric.exe',
     );
 

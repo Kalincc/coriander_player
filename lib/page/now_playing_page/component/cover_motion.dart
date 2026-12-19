@@ -61,13 +61,15 @@ class MovingCover extends StatelessWidget {
         builder: (context, _) {
           final mode = preference.coverMotion.value;
           final round = mode != CoverMotion.still;
-          final ring = !exclusive.value &&
-              preference.spectrum.value.style.surroundsCover;
+          final style = preference.spectrum.value.style;
+          final ring = !exclusive.value && style.surroundsCover;
+          final diameter =
+              style == SpectrumStyle.frame || style == SpectrumStyle.sides
+                  ? 1.52
+                  : SpectrumRing.diameter(round);
           return LayoutBuilder(builder: (context, constraints) {
-            final side = math.min(
-                400.0,
-                constraints.biggest.shortestSide /
-                    (ring ? SpectrumRing.diameter(round) : 1));
+            final side = math.min(400.0,
+                constraints.biggest.shortestSide / (ring ? diameter : 1));
             return Center(
                 child: SizedBox.square(
               dimension: side,

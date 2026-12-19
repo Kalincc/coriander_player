@@ -5,6 +5,7 @@ import 'dart:ffi' as ffi;
 typedef BassSyncProc = ffi.Void Function(
     ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Pointer<ffi.Void>);
 
+const int BASS_CONFIG_BUFFER = 0;
 const int BASS_SYNC_END = 2;
 const int BASS_SYNC_STALL = 6;
 const int BASS_SYNC_DEV_FAIL = 14;
@@ -153,6 +154,15 @@ class Bass {
               int,
               ffi.Pointer<ffi.NativeFunction<BassSyncProc>>,
               ffi.Pointer<ffi.Void>)>();
+
+  late final BASS_SetConfig =
+      _lookup<ffi.NativeFunction<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>>(
+              'BASS_SetConfig')
+          .asFunction<int Function(int, int)>();
+  late final BASS_GetConfig =
+      _lookup<ffi.NativeFunction<ffi.Uint32 Function(ffi.Uint32)>>(
+              'BASS_GetConfig')
+          .asFunction<int Function(int)>();
 
   double BASS_GetCPU() => _BASS_GetCPU();
   late final _BASS_GetCPU =

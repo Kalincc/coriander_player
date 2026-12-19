@@ -29,6 +29,14 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; Exact legacy bundle files only. Keep desktop_lyric\data assets and user data.
+Type: files; Name: "{app}\desktop_lyric\desktop_lyric.exe"
+Type: files; Name: "{app}\desktop_lyric\flutter_windows.dll"
+Type: files; Name: "{app}\desktop_lyric\data\icudtl.dat"
+Type: files; Name: "{app}\desktop_lyric\window_manager_plugin.dll"
+Type: files; Name: "{app}\desktop_lyric\screen_retriever_plugin.dll"
+
 [Icons]
 Name: "{group}\Coriander Player"; Filename: "{app}\coriander_player.exe"
 Name: "{autodesktop}\Coriander Player"; Filename: "{app}\coriander_player.exe"; Tasks: desktopicon
