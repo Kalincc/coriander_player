@@ -7,6 +7,7 @@ import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:go_router/go_router.dart';
 
 class HotkeysHelper {
+  static bool Function()? exitPlaybackFullscreen;
   static final Map<HotKey, void Function(HotKey)> _hotKeys = {
     HotKey(key: PhysicalKeyboardKey.space, scope: HotKeyScope.inapp): (_) {
       final playbackService = PlayService.instance.playbackService;
@@ -20,6 +21,7 @@ class HotkeysHelper {
       }
     },
     HotKey(key: PhysicalKeyboardKey.escape, scope: HotKeyScope.inapp): (_) {
+      if (exitPlaybackFullscreen?.call() == true) return;
       final routerContext = ROUTER_KEY.currentContext;
       if (routerContext == null) return;
 

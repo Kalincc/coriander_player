@@ -8,6 +8,7 @@ import 'package:coriander_player/src/bass/bass_player.dart';
 import 'package:flex_color_picker/flex_color_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'immersive_stage.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 /// Cover bounds in the background Stack's coordinates, not screen coordinates.
@@ -248,6 +249,8 @@ class SpectrumMenu extends StatelessWidget {
           final current = options.value;
           final enabled = !exclusive.value;
           return MenuAnchor(
+            onOpen: ImmersiveStage.menuEvent(context, true),
+            onClose: ImmersiveStage.menuEvent(context, false),
             menuChildren: [
               for (final style in SpectrumStyle.values)
                 MenuItemButton(
@@ -310,6 +313,7 @@ class SpectrumMenu extends StatelessWidget {
 class NowPlayingSpectrum extends StatelessWidget {
   const NowPlayingSpectrum({
     super.key,
+    this.pulse = false,
     required this.visual,
     required this.options,
     required this.exclusive,
@@ -320,6 +324,7 @@ class NowPlayingSpectrum extends StatelessWidget {
     required this.cover,
   });
 
+  final bool pulse;
   final ValueListenable<SpectrumSettings> visual;
   final ValueListenable<SpectrumOptions> options;
   final ValueListenable<bool> exclusive;
@@ -336,11 +341,14 @@ class NowPlayingSpectrum extends StatelessWidget {
         builder: (context, child) {
           final current = options.value;
           if (exclusive.value ||
-              (current.style == SpectrumStyle.off && !visual.value.stars)) {
+              (current.style == SpectrumStyle.off &&
+                  !visual.value.stars &&
+                  !pulse)) {
             return child!;
           }
           return _SpectrumSurface(
             key: ValueKey(visual.value.density),
+            pulse: pulse,
             visual: visual.value,
             options: current,
             positions: positions,
@@ -355,6 +363,7 @@ class NowPlayingSpectrum extends StatelessWidget {
 class _SpectrumSurface extends StatefulWidget {
   const _SpectrumSurface({
     super.key,
+    required this.pulse,
     required this.visual,
     required this.options,
     required this.positions,
@@ -363,6 +372,7 @@ class _SpectrumSurface extends StatefulWidget {
     required this.cover,
   });
 
+  final bool pulse;
   final SpectrumSettings visual;
   final SpectrumOptions options;
   final Stream<double> positions;
@@ -420,7 +430,8 @@ class _SpectrumSurfaceState extends State<_SpectrumSurface>
       final slow = widget.visual.fps == 15 || now < _coolUntil;
       if (_last >= 0 && slow && gap < 60) return;
       _last = now;
-      if (!widget.visual.stars &&
+      if (!widget.pulse &&
+          !widget.visual.stars &&
           widget.options.style.surroundsCover &&
           widget.cover.value == null) {
         _motion.clear();
@@ -468,14 +479,11 @@ class _SpectrumSurfaceState extends State<_SpectrumSurface>
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return IgnorePointer(
-      child: ColoredBox(
-        color: scheme.secondaryContainer,
-        child: RepaintBoundary(
-          child: CustomPaint(
-            painter: _SpectrumPainter(
-                _motion, widget.options, widget.visual, scheme, widget.cover),
-            willChange: true,
-          ),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _SpectrumPainter(_motion, widget.options, widget.visual,
+              scheme, widget.cover, widget.pulse),
+          willChange: true,
         ),
       ),
     );
@@ -584,11 +592,12 @@ class _LineBatch {
 }
 
 class _SpectrumPainter extends CustomPainter {
-  _SpectrumPainter(
-      this.motion, this.options, this.visual, this.scheme, this.cover)
+  _SpectrumPainter(this.motion, this.options, this.visual, this.scheme,
+      this.cover, this.pulse)
       : super(repaint: Listenable.merge([motion, cover]));
 
   final _SpectrumMotion motion;
+  final bool pulse;
   final SpectrumSettings visual;
   final SpectrumOptions options;
   final ColorScheme scheme;
@@ -649,6 +658,11 @@ class _SpectrumPainter extends CustomPainter {
     if (size != _paintSize) {
       _paintSize = size;
       _gradients.clear();
+    }
+    if (pulse) {
+      final energy = (motion.mid[0] + motion.mid[3] + motion.mid[6]) / 3;
+      canvas.drawColor(
+          scheme.primary.withAlpha((energy * 45).round()), BlendMode.srcOver);
     }
     if (visual.stars) _stars(canvas, size);
     switch (options.style) {
@@ -984,6 +998,7 @@ class _SpectrumPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SpectrumPainter oldDelegate) =>
+      pulse != oldDelegate.pulse ||
       motion != oldDelegate.motion ||
       options != oldDelegate.options ||
       visual != oldDelegate.visual ||

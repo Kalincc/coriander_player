@@ -583,7 +583,7 @@ void main() {
 
     expect(destination.label, '听歌报告');
     expect(destination.desPath, '/reports');
-    expect(app_paths.START_PAGES, isNot(contains('/reports')));
+    expect(app_paths.HOME_PAGE, isNot(destination.desPath));
   });
 }
 

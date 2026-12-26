@@ -31,7 +31,8 @@ class SearchResultPage extends StatefulWidget {
 class _SearchResultPageState extends State<SearchResultPage> {
   late final LyricSearchIndex index;
   late final LocalSearchController searchController;
-  late final TextEditingController searchBarController;
+  TextEditingController? _standaloneController;
+  late TextEditingController searchBarController;
   late bool _wasIndexSyncing;
 
   @override
@@ -39,12 +40,27 @@ class _SearchResultPageState extends State<SearchResultPage> {
     super.initState();
     index = widget.lyricIndex ?? LyricSearchIndex.instance;
     final initialQuery = widget.initialQuery.trim();
-    searchBarController = TextEditingController(text: initialQuery);
     searchController = LocalSearchController(lyricIndex: index);
     _wasIndexSyncing = index.progress.isSyncing;
     index.addListener(_handleIndexChanged);
     AudioLibrary.revision.addListener(_runSearch);
     unawaited(searchController.search(initialQuery));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    searchBarController = ShellSearch.maybeOf(context)?.controller ??
+        (_standaloneController ??=
+            TextEditingController(text: widget.initialQuery.trim()));
+  }
+
+  @override
+  void didUpdateWidget(SearchResultPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialQuery != widget.initialQuery) {
+      unawaited(searchController.search(widget.initialQuery.trim()));
+    }
   }
 
   void _handleIndexChanged() {
@@ -97,7 +113,7 @@ class _SearchResultPageState extends State<SearchResultPage> {
   void dispose() {
     index.removeListener(_handleIndexChanged);
     AudioLibrary.revision.removeListener(_runSearch);
-    searchBarController.dispose();
+    _standaloneController?.dispose();
     searchController.dispose();
     super.dispose();
   }
@@ -113,22 +129,33 @@ class _SearchResultPageState extends State<SearchResultPage> {
           length: 5,
           child: Column(
             children: [
-              ValueListenableBuilder<LocalSearchState>(
-                valueListenable: searchController,
-                builder: (context, state, _) => LocalSearchField(
-                  controller: searchBarController,
-                  suffix: state.isLoading
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Symbols.search),
-                  onSubmitted: (term) {
-                    AppPreference.instance.rememberSearch(term);
-                    _runSearch();
-                  },
+              if (ShellSearch.maybeOf(context) != null)
+                ValueListenableBuilder<LocalSearchState>(
+                  valueListenable: searchController,
+                  builder: (_, state, __) => SizedBox(
+                    height: 2,
+                    child: state.isLoading
+                        ? const LinearProgressIndicator()
+                        : null,
+                  ),
+                )
+              else
+                ValueListenableBuilder<LocalSearchState>(
+                  valueListenable: searchController,
+                  builder: (context, state, _) => LocalSearchField(
+                    controller: searchBarController,
+                    suffix: state.isLoading
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Symbols.search),
+                    onSubmitted: (term) {
+                      AppPreference.instance.rememberSearch(term);
+                      _runSearch();
+                    },
+                  ),
                 ),
-              ),
               const SizedBox(height: 8),
               Material(
                 type: MaterialType.transparency,

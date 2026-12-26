@@ -4,12 +4,20 @@ import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/src/bass/bass_player.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'immersive_stage.dart';
 
 import 'now_playing_spectrum.dart';
+import 'vinyl.dart';
 
 class CoverMotionMenu extends StatelessWidget {
   const CoverMotionMenu(
-      {super.key, required this.mode, required this.onChanged});
+      {super.key,
+      required this.mode,
+      this.needle,
+      this.onNeedle,
+      required this.onChanged});
+  final ValueListenable<bool>? needle;
+  final ValueChanged<bool>? onNeedle;
   final ValueListenable<CoverMotion> mode;
   final ValueChanged<CoverMotion> onChanged;
 
@@ -17,6 +25,8 @@ class CoverMotionMenu extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder(
         valueListenable: mode,
         builder: (context, current, _) => MenuAnchor(
+          onOpen: ImmersiveStage.menuEvent(context, true),
+          onClose: ImmersiveStage.menuEvent(context, false),
           menuChildren: [
             for (final option in CoverMotion.values)
               MenuItemButton(
@@ -27,6 +37,13 @@ class CoverMotionMenu extends StatelessWidget {
                 },
                 child: Text(option.label),
               ),
+            if (current == CoverMotion.vinyl && needle != null)
+              ValueListenableBuilder(
+                  valueListenable: needle!,
+                  builder: (_, v, __) => CheckboxMenuButton(
+                      value: v,
+                      onChanged: (v) => onNeedle?.call(v == true),
+                      child: const Text('显示唱针'))),
           ],
           builder: (_, controller, child) => IconButton(
             tooltip: '封面动效（${current.label}）',
@@ -41,12 +58,19 @@ class CoverMotionMenu extends StatelessWidget {
 class MovingCover extends StatelessWidget {
   const MovingCover(
       {super.key,
+      this.positions,
+      this.position = 0,
+      this.length = 0,
+      this.track,
       required this.geometry,
       required this.preference,
       required this.exclusive,
       required this.states,
       required this.initialState,
       required this.child});
+  final Stream<double>? positions;
+  final double length, position;
+  final Object? track;
   final SpectrumCoverGeometry geometry;
   final NowPlayingPagePreference preference;
   final ValueListenable<bool> exclusive;
@@ -56,8 +80,12 @@ class MovingCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge(
-            [preference.coverMotion, preference.spectrum, exclusive]),
+        listenable: Listenable.merge([
+          preference.coverMotion,
+          preference.showNeedle,
+          preference.spectrum,
+          exclusive
+        ]),
         builder: (context, _) {
           final mode = preference.coverMotion.value;
           final round = mode != CoverMotion.still;
@@ -80,15 +108,28 @@ class MovingCover extends StatelessWidget {
                 child: StreamBuilder<PlayerState>(
                   stream: states,
                   initialData: initialState,
-                  builder: (context, snapshot) => _Motion(
-                    key: ValueKey(mode),
-                    mode: mode,
-                    playing: snapshot.data == PlayerState.playing &&
-                        !MediaQuery.disableAnimationsOf(context) &&
+                  builder: (context, snapshot) {
+                    final animate = !MediaQuery.disableAnimationsOf(context) &&
                         TickerMode.of(context) &&
-                        (ModalRoute.isCurrentOf(context) ?? true),
-                    child: RepaintBoundary(child: child),
-                  ),
+                        (ModalRoute.isCurrentOf(context) ?? true);
+                    if (mode == CoverMotion.vinyl) {
+                      return Vinyl(
+                          playing: snapshot.data == PlayerState.playing,
+                          animate: animate,
+                          needle: preference.showNeedle.value,
+                          track: track,
+                          positions: positions,
+                          length: length,
+                          position: position,
+                          child: child);
+                    }
+                    return _Motion(
+                      key: ValueKey(mode),
+                      mode: mode,
+                      playing: snapshot.data == PlayerState.playing && animate,
+                      child: RepaintBoundary(child: child),
+                    );
+                  },
                 ),
               ),
             ));

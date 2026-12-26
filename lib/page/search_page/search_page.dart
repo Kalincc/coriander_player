@@ -1,4 +1,3 @@
-import 'package:coriander_player/app_paths.dart' as app_paths;
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/hotkeys_helper.dart';
 import 'package:coriander_player/library/audio_library.dart';
@@ -6,7 +5,6 @@ import 'package:coriander_player/library/artist_name_normalizer.dart';
 import 'package:coriander_player/library/lyric_search_index.dart';
 import 'package:coriander_player/library/lyric_search_models.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 class UnionSearchResult {
@@ -68,76 +66,91 @@ class UnionSearchResult {
   }
 }
 
-final searchFocusRequest = ValueNotifier(0);
+class ShellSearch extends InheritedWidget {
+  const ShellSearch(
+      {super.key,
+      required this.controller,
+      required this.submit,
+      required super.child});
+  final TextEditingController controller;
+  final ValueChanged<String> submit;
 
-class LocalSearchField extends StatefulWidget {
-  const LocalSearchField({
-    super.key,
-    this.controller,
-    this.autofocus = false,
-    required this.onSubmitted,
-    required this.suffix,
-  });
-
-  final TextEditingController? controller;
-  final bool autofocus;
-  final ValueChanged<String> onSubmitted;
-  final Widget suffix;
+  static ShellSearch? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellSearch>();
 
   @override
-  State<LocalSearchField> createState() => _LocalSearchFieldState();
+  bool updateShouldNotify(ShellSearch oldWidget) =>
+      controller != oldWidget.controller || submit != oldWidget.submit;
 }
 
-class _LocalSearchFieldState extends State<LocalSearchField> {
-  final _focus = FocusNode();
+class LocalSearchField extends StatelessWidget {
+  const LocalSearchField({
+    super.key,
+    required this.controller,
+    required this.onSubmitted,
+    this.focusNode,
+    this.onTap,
+    this.suffix,
+  });
+
+  final TextEditingController controller;
+  final FocusNode? focusNode;
+  final VoidCallback? onTap;
+  final ValueChanged<String> onSubmitted;
+  final Widget? suffix;
 
   @override
-  void initState() {
-    super.initState();
-    searchFocusRequest.addListener(_focusWhenVisible);
-  }
-
-  void _focusWhenVisible() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          TickerMode.of(context) &&
-          ModalRoute.isCurrentOf(context) != false) {
-        _focus.requestFocus();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    searchFocusRequest.removeListener(_focusWhenVisible);
-    _focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Focus(
-        onFocusChange: HotkeysHelper.onFocusChanges,
-        child: Hero(
-          tag: 'local-search-input',
-          child: Material(
-            type: MaterialType.transparency,
-            child: TextField(
-              focusNode: _focus,
-              controller: widget.controller,
-              autofocus: widget.autofocus,
-              decoration: InputDecoration(
-                suffixIcon: Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: widget.suffix,
-                ),
-                hintText: '搜索歌曲、艺术家、专辑、歌词',
-                border: const OutlineInputBorder(),
-              ),
-              onSubmitted: widget.onSubmitted,
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Focus(
+      onFocusChange: HotkeysHelper.onFocusChanges,
+      child: Tooltip(
+        message: '搜索 (Ctrl+F)',
+        child: SizedBox(
+          height: 36,
+          child: TextField(
+            focusNode: focusNode,
+            controller: controller,
+            onTap: onTap,
+            textInputAction: TextInputAction.search,
+            textAlignVertical: TextAlignVertical.center,
+            style: Theme.of(context).textTheme.bodyMedium,
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: scheme.surface,
+              contentPadding: const EdgeInsets.symmetric(vertical: 8),
+              prefixIconConstraints: const BoxConstraints.tightFor(width: 40),
+              prefixIcon: const Icon(Symbols.search, size: 19),
+              suffixIconConstraints:
+                  const BoxConstraints.tightFor(width: 36, height: 36),
+              suffixIcon: suffix ??
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: controller,
+                    builder: (_, value, child) =>
+                        value.text.isEmpty ? const SizedBox.shrink() : child!,
+                    child: IconButton(
+                      tooltip: '清除搜索',
+                      icon: const Icon(Symbols.close, size: 18),
+                      onPressed: () => onSubmitted(''),
+                    ),
+                  ),
+              hintText: MediaQuery.sizeOf(context).width <= 640
+                  ? '搜索'
+                  : '搜索歌曲、艺术家、专辑、歌词',
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none),
+              focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide(color: scheme.primary)),
             ),
+            onSubmitted: onSubmitted,
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class SearchPage extends StatelessWidget {
@@ -147,13 +160,7 @@ class SearchPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final preference = AppPreference.instance;
-    void search(String query) {
-      final term = query.trim();
-      if (term.isEmpty) return;
-      preference.rememberSearch(term);
-      context.push(app_paths.SEARCH_RESULT_PAGE, extra: term);
-    }
-
+    final search = ShellSearch.maybeOf(context)!.submit;
     return ColoredBox(
       color: theme.colorScheme.surface,
       child: Center(
@@ -165,13 +172,11 @@ class SearchPage extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('搜索', style: theme.textTheme.headlineSmall),
+                Text('搜索本地音乐', style: theme.textTheme.headlineSmall),
+                const SizedBox(height: 8),
+                Text('在顶部输入歌曲、艺术家、专辑或歌词，按回车搜索。',
+                    style: theme.textTheme.bodyMedium),
                 const SizedBox(height: 16),
-                LocalSearchField(
-                  autofocus: true,
-                  suffix: const Icon(Symbols.search),
-                  onSubmitted: search,
-                ),
                 ValueListenableBuilder<List<String>>(
                   valueListenable: preference.recentSearches,
                   builder: (context, terms, _) => terms.isEmpty

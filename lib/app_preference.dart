@@ -1,13 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:coriander_player/app_paths.dart' as app_paths;
 import 'package:coriander_player/app_settings.dart';
 import 'package:coriander_player/library/audio_path_key.dart';
 import 'package:coriander_player/page/now_playing_page/component/lyric_view_controls.dart';
 import 'package:coriander_player/page/now_playing_page/page.dart';
 import 'package:coriander_player/page/uni_page.dart';
 import 'package:coriander_player/play_service/playback_service.dart';
+import 'package:coriander_player/library/fm_sound.dart';
 import 'package:coriander_player/lyric/lyric_timing.dart';
 import 'package:coriander_player/utils.dart';
 import 'package:flutter/foundation.dart';
@@ -36,9 +36,23 @@ enum CoverMotion {
   still('静止'),
   breathe('轻柔呼吸'),
   record('唱片旋转'),
-  zoom('镜头推拉');
+  zoom('镜头推拉'),
+  vinyl('黑胶唱片');
 
   const CoverMotion(this.label);
+  final String label;
+}
+
+enum PlaybackBackdrop {
+  automatic('自动'),
+  solid('纯色'),
+  blur('柔焦'),
+  flow('专辑流光'),
+  aurora('极光'),
+  night('暗夜'),
+  pulse('律动呼吸');
+
+  const PlaybackBackdrop(this.label);
   final String label;
 }
 
@@ -132,6 +146,8 @@ class NowPlayingPagePreference extends ChangeNotifier {
   double translationFontSize;
   int lyricOffsetMs;
   bool showTranslation;
+  final ValueNotifier<PlaybackBackdrop> backdrop;
+  final ValueNotifier<bool> showNeedle, showClock, autoHide;
   final ValueNotifier<CoverMotion> coverMotion;
   final ValueNotifier<SpectrumOptions> spectrum;
   final ValueNotifier<SpectrumSettings> visual;
@@ -146,10 +162,18 @@ class NowPlayingPagePreference extends ChangeNotifier {
     int lyricOffsetMs = 0,
     this.showTranslation = true,
     Map<String, int> lyricOffsetsByPath = const {},
+    PlaybackBackdrop backdrop = PlaybackBackdrop.automatic,
+    bool showNeedle = true,
+    bool showClock = false,
+    bool autoHide = true,
     CoverMotion coverMotion = CoverMotion.breathe,
     SpectrumSettings visual = const SpectrumSettings(),
     SpectrumOptions spectrum = (style: SpectrumStyle.off, particles: true),
-  })  : visual = ValueNotifier(visual),
+  })  : backdrop = ValueNotifier(backdrop),
+        showNeedle = ValueNotifier(showNeedle),
+        showClock = ValueNotifier(showClock),
+        autoHide = ValueNotifier(autoHide),
+        visual = ValueNotifier(visual),
         spectrum = ValueNotifier(spectrum),
         coverMotion = ValueNotifier(coverMotion),
         lyricOffsetMs = clampLyricOffsetMs(lyricOffsetMs),
@@ -166,6 +190,10 @@ class NowPlayingPagePreference extends ChangeNotifier {
         "lyricOffsetMs": lyricOffsetMs,
         "showTranslation": showTranslation,
         "coverMotion": coverMotion.value.name,
+        "backdrop": backdrop.value.name,
+        "showNeedle": showNeedle.value,
+        "showClock": showClock.value,
+        "autoHide": autoHide.value,
         "spectrumSettings": visual.value.toMap(),
         "spectrumStyle": spectrum.value.style.name,
         "spectrumParticles": spectrum.value.particles,
@@ -185,6 +213,12 @@ class NowPlayingPagePreference extends ChangeNotifier {
       lyricOffsetMs:
           rawOffset is num ? clampLyricOffsetMs(rawOffset.toInt()) : 0,
       showTranslation: rawShowTranslation is bool ? rawShowTranslation : true,
+      backdrop: PlaybackBackdrop.values.firstWhere(
+          (v) => v.name == map['backdrop'],
+          orElse: () => PlaybackBackdrop.automatic),
+      showNeedle: map['showNeedle'] != false,
+      showClock: map['showClock'] == true,
+      autoHide: map['autoHide'] != false,
       coverMotion: CoverMotion.values.firstWhere(
         (mode) => mode.name == map['coverMotion'],
         orElse: () => CoverMotion.breathe,
@@ -241,6 +275,10 @@ class NowPlayingPagePreference extends ChangeNotifier {
   @override
   void dispose() {
     coverMotion.dispose();
+    backdrop.dispose();
+    showClock.dispose();
+    showNeedle.dispose();
+    autoHide.dispose();
     spectrum.dispose();
     visual.dispose();
     super.dispose();
@@ -251,17 +289,29 @@ class PlaybackPreference {
   PlayMode playMode;
   double volumeDsp;
 
-  PlaybackPreference(this.playMode, this.volumeDsp);
+  int fmExploration;
+  FmSoundMode fmSound = FmSoundMode.off;
+
+  PlaybackPreference(this.playMode, this.volumeDsp, {this.fmExploration = 50});
 
   Map toMap() => {
         "playMode": playMode.name,
         "volumeDsp": volumeDsp,
+        "fmExploration": fmExploration,
+        "fmSound": fmSound.name,
       };
 
   factory PlaybackPreference.fromMap(Map map) => PlaybackPreference(
         PlayMode.fromString(map["playMode"]) ?? PlayMode.forward,
         map["volumeDsp"] ?? 1.0,
-      );
+        fmExploration: switch (map['fmExploration']) {
+          int value => value.clamp(0, 100),
+          _ => 50,
+        },
+      )..fmSound = FmSoundMode.values
+              .where((mode) => mode.name == map['fmSound'])
+              .firstOrNull ??
+          FmSoundMode.off;
 }
 
 class AppPreference {
@@ -292,8 +342,8 @@ class AppPreference {
   var playlistDetailPagePref =
       PagePreference(0, SortOrder.ascending, ContentView.list);
 
-  String startPage = app_paths.AUDIOS_PAGE;
   final recentSearches = ValueNotifier<List<String>>(const []);
+  final navigationPinned = ValueNotifier(false);
 
   void rememberSearch(String query) {
     final term = query.trim();
@@ -335,11 +385,8 @@ class AppPreference {
         "folderDetailPagePref": folderDetailPagePref.toMap(),
         "playlistsPagePref": playlistsPagePref.toMap(),
         "playlistDetailPagePref": playlistDetailPagePref.toMap(),
-        "startPagePath": startPage,
-        "startPage": startPage == app_paths.PLAYLISTS_PAGE
-            ? 4
-            : app_paths.START_PAGES.indexOf(startPage),
         "recentSearches": recentSearches.value,
+        "navigationPinned": navigationPinned.value,
         "playbackPref": playbackPref.toMap(),
         "nowPlayingPagePref": nowPlayingPagePref.toMap(),
       };
@@ -385,8 +432,7 @@ class AppPreference {
       instance.playlistDetailPagePref = PagePreference.fromMap(
         prefMap["playlistDetailPagePref"],
       );
-      instance.startPage = app_paths.restoreStartPage(
-          prefMap['startPagePath'], prefMap['startPage']);
+      instance.navigationPinned.value = prefMap['navigationPinned'] == true;
       final recent = prefMap['recentSearches'];
       instance.recentSearches.value = recent is List
           ? List.unmodifiable(recent

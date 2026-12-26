@@ -1,7 +1,4 @@
-// ignore_for_file: camel_case_types
-
 import 'package:coriander_player/app_settings.dart';
-import 'package:coriander_player/component/horizontal_lyric_view.dart';
 import 'package:coriander_player/component/responsive_builder.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -9,166 +6,76 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:window_manager/window_manager.dart';
 
 class TitleBar extends StatelessWidget {
-  const TitleBar({super.key, this.onSearch});
+  const TitleBar({super.key, required this.search, this.onToggleNavigation});
 
-  final VoidCallback? onSearch;
-
-  @override
-  Widget build(BuildContext context) {
-    return ResponsiveBuilder(
-      builder: (context, screenType) {
-        switch (screenType) {
-          case ScreenType.small:
-            return _TitleBar_Small(onSearch);
-          case ScreenType.medium:
-            return _TitleBar_Medium(onSearch);
-          case ScreenType.large:
-            return _TitleBar_Large(onSearch);
-        }
-      },
-    );
-  }
-}
-
-class _TitleBar_Small extends StatelessWidget {
-  const _TitleBar_Small(this.onSearch);
-  final VoidCallback? onSearch;
+  final Widget search;
+  final VoidCallback? onToggleNavigation;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    return SizedBox(
-      height: 56.0,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8.0),
-        child: Row(
+    return ResponsiveBuilder(builder: (context, type) {
+      final small = type == ScreenType.small;
+      final large = type == ScreenType.large;
+      final centered = MediaQuery.sizeOf(context).width >= 760;
+      return SizedBox(
+        height: 48,
+        child: Stack(
+          alignment: Alignment.center,
           children: [
-            const _OpenDrawerBtn(),
-            const SizedBox(width: 8.0),
-            const NavBackBtn(),
-            Expanded(
-              child: DragToMoveArea(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                  child: Text(
-                    "Coriander Player",
-                    style: TextStyle(color: scheme.onSurface, fontSize: 16),
-                  ),
-                ),
-              ),
-            ),
-            WindowControlls(onSearch: onSearch),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TitleBar_Medium extends StatelessWidget {
-  const _TitleBar_Medium(this.onSearch);
-  final VoidCallback? onSearch;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    return Row(
-      children: [
-        const SizedBox(
-          width: 80,
-          child: Center(child: NavBackBtn()),
-        ),
-        Expanded(
-          child: DragToMoveArea(
-            child: Row(
-              children: [
-                Text(
-                  "Coriander Player",
-                  style: TextStyle(color: scheme.onSurface, fontSize: 16),
-                ),
-                const Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 16.0,
-                      vertical: 8.0,
-                    ),
-                    child: HorizontalLyricView(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        WindowControlls(onSearch: onSearch),
-        const SizedBox(width: 8.0),
-      ],
-    );
-  }
-}
-
-class _TitleBar_Large extends StatelessWidget {
-  const _TitleBar_Large(this.onSearch);
-  final VoidCallback? onSearch;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-      child: Row(
-        children: [
-          const NavBackBtn(),
-          const SizedBox(width: 8.0),
-          Expanded(
-            child: DragToMoveArea(
+            const Positioned.fill(
+                child: DragToMoveArea(child: SizedBox.expand())),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
                 children: [
-                  SizedBox(
-                    width: 248,
-                    child: Row(
-                      children: [
-                        Image.asset("app_icon.ico", width: 24, height: 24),
-                        const SizedBox(width: 8.0),
-                        Text(
-                          "Coriander Player",
-                          style: TextStyle(
-                            color: scheme.onSurface,
-                            fontSize: 16,
-                          ),
+                  if (small || onToggleNavigation != null)
+                    IconButton(
+                      tooltip: '打开导航栏',
+                      onPressed: small
+                          ? Scaffold.of(context).openDrawer
+                          : onToggleNavigation,
+                      icon: const Icon(Symbols.side_navigation),
+                    ),
+                  const NavBackBtn(),
+                  if (large)
+                    DragToMoveArea(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
+                          children: [
+                            Image.asset('app_icon.ico', width: 24, height: 24),
+                            const SizedBox(width: 8),
+                            const Text('Coriander Player',
+                                style: TextStyle(fontSize: 16)),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                  const Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(0, 8.0, 16.0, 8.0),
-                      child: HorizontalLyricView(),
+                  if (centered)
+                    const Spacer()
+                  else
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 12, right: 32),
+                        child: search,
+                      ),
                     ),
-                  ),
+                  const WindowControlls(),
                 ],
               ),
             ),
-          ),
-          WindowControlls(onSearch: onSearch),
-        ],
-      ),
-    );
-  }
-}
-
-class _OpenDrawerBtn extends StatelessWidget {
-  const _OpenDrawerBtn();
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: "打开导航栏",
-      onPressed: Scaffold.of(context).openDrawer,
-      icon: const Icon(Symbols.side_navigation),
-    );
+            if (centered)
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: large ? 300 : 232),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: search,
+                ),
+              ),
+          ],
+        ),
+      );
+    });
   }
 }
 
@@ -190,8 +97,8 @@ class NavBackBtn extends StatelessWidget {
 }
 
 class WindowControlls extends StatefulWidget {
-  const WindowControlls({super.key, this.onSearch});
-  final VoidCallback? onSearch;
+  const WindowControlls({super.key, this.onFullscreenChanged});
+  final ValueChanged<bool>? onFullscreenChanged;
 
   @override
   State<WindowControlls> createState() => _WindowControllsState();
@@ -218,6 +125,7 @@ class _WindowControllsState extends State<WindowControlls> with WindowListener {
         _isMaximized = isMaximized;
         _isProcessing = false;
       });
+      widget.onFullscreenChanged?.call(isFullScreen);
     }
   }
 
@@ -313,12 +221,6 @@ class _WindowControllsState extends State<WindowControlls> with WindowListener {
     return Wrap(
       spacing: 8.0,
       children: [
-        if (widget.onSearch != null)
-          IconButton(
-            tooltip: '搜索 (Ctrl+F)',
-            onPressed: widget.onSearch,
-            icon: const Icon(Symbols.search),
-          ),
         IconButton(
           tooltip: _isFullScreen ? "退出全屏" : "全屏",
           onPressed: _isProcessing ? null : _toggleFullScreen,

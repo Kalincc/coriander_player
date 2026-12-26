@@ -1,3 +1,4 @@
+import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/page/page_scaffold.dart';
 import 'package:coriander_player/page/settings_page/check_update.dart';
 import 'package:coriander_player/page/settings_page/create_issue.dart';
@@ -25,6 +26,7 @@ class SettingsPage extends StatelessWidget {
           ]),
           _Section('歌词', [DefaultLyricSourceControl()]),
           _Section('外观', [
+            NavigationPinSwitch(),
             DynamicThemeSwitch(),
             UseSystemThemeSwitch(),
             ThemeSelector(),
@@ -43,6 +45,28 @@ class SettingsPage extends StatelessWidget {
           ]),
           _Section('更新', [CheckForUpdate()]),
         ],
+      ),
+    );
+  }
+}
+
+class NavigationPinSwitch extends StatelessWidget {
+  const NavigationPinSwitch({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final preference = AppPreference.instance;
+    return ValueListenableBuilder<bool>(
+      valueListenable: preference.navigationPinned,
+      builder: (context, pinned, _) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('固定左侧导航栏'),
+        subtitle: const Text('关闭后，鼠标移到窗口左边缘即可展开。窄窗口仍使用菜单按钮。'),
+        value: pinned,
+        onChanged: (value) {
+          preference.navigationPinned.value = value;
+          preference.save();
+        },
       ),
     );
   }

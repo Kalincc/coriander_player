@@ -38,3 +38,12 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# A separate, optional CPU worker. WinML is provided by Windows, and its
+# dependencies are never linked into the playback process.
+add_executable(coriander_fm fm_analyzer.cpp)
+target_compile_features(coriander_fm PRIVATE cxx_std_17)
+target_compile_options(coriander_fm PRIVATE /EHsc)
+target_compile_definitions(coriander_fm PRIVATE NOMINMAX)
+target_link_libraries(coriander_fm PRIVATE windowsapp.lib)
+add_dependencies(${BINARY_NAME} coriander_fm)

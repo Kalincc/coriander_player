@@ -24,25 +24,10 @@ const String SETTINGS_PAGE = "/settings";
 const String SETTINGS_ISSUE_PAGE = "/settings/issue";
 
 const String LISTENING_REPORT_PAGE = "/reports";
+const String PRIVATE_FM_PAGE = "/private-fm";
 
 const String WELCOMING_PAGE = "/welcoming";
 
 const String UPDATING_DIALOG = "/updating";
 
-/// 可以作为 start page 的 pages
-const List<String> START_PAGES = [
-  AUDIOS_PAGE,
-  ARTISTS_PAGE,
-  ALBUMS_PAGE,
-  PLAYLISTS_PAGE
-];
-
-String restoreStartPage(Object? path, Object? legacyIndex) {
-  if (path is String && START_PAGES.contains(path)) return path;
-  return switch (legacyIndex) {
-    1 => ARTISTS_PAGE,
-    2 => ALBUMS_PAGE,
-    4 => PLAYLISTS_PAGE,
-    _ => AUDIOS_PAGE,
-  };
-}
+const String HOME_PAGE = PRIVATE_FM_PAGE;

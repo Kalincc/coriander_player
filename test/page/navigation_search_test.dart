@@ -1,22 +1,23 @@
+import 'dart:io' show Directory;
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:coriander_player/app_paths.dart' as paths;
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/component/app_shell.dart';
 import 'package:coriander_player/component/side_nav.dart';
 import 'package:coriander_player/entry.dart';
 import 'package:coriander_player/page/search_page/search_page.dart';
+import 'package:coriander_player/page/updating_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
-  test(
-      'restores the prior start page without retaining the folders destination',
-      () {
-    expect(paths.restoreStartPage(null, 3), paths.AUDIOS_PAGE);
-    expect(paths.restoreStartPage(null, 4), paths.PLAYLISTS_PAGE);
-    expect(paths.restoreStartPage(paths.ALBUMS_PAGE, 4), paths.ALBUMS_PAGE);
-    expect(paths.restoreStartPage(null, 'invalid'), paths.AUDIOS_PAGE);
+  test('private FM is the home page and first navigation item', () {
+    expect(paths.HOME_PAGE, paths.PRIVATE_FM_PAGE);
+    expect(destinations.first.desPath, paths.HOME_PAGE);
+    expect(destinations[1].desPath, paths.AUDIOS_PAGE);
     expect(destinations.map((item) => item.label), isNot(contains('文件夹')));
   });
 
@@ -45,7 +46,104 @@ void main() {
         hasLength(1));
   });
 
-  testWidgets('Ctrl+F and the title button preserve search and album state',
+  testWidgets(
+      'edge hover shifts content and player, pinning keeps the gear visible',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 680);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('window_manager'), (_) async => false);
+    final pinned = AppPreference.instance.navigationPinned;
+    final previous = pinned.value;
+    addTearDown(() => pinned.value = previous);
+    pinned.value = false;
+    final router = GoRouter(
+      initialLocation: paths.AUDIOS_PAGE,
+      routes: [
+        StatefulShellRoute.indexedStack(
+          builder: (_, __, navigation) => AppShell(
+            navigation: navigation,
+            nowPlaying: const Align(
+                alignment: Alignment.bottomCenter, child: Text('player')),
+          ),
+          branches: [
+            for (final item in destinations)
+              StatefulShellBranch(routes: [
+                GoRoute(
+                    path: item.desPath,
+                    builder: (_, __) => Center(child: Text(item.desPath))),
+              ]),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(400, 300));
+    addTearDown(mouse.removePointer);
+    double x(String text) => tester.getCenter(find.text(text)).dx;
+    final titleCenter = tester.getCenter(find.byType(TextField));
+    expect(titleCenter.dx, 600);
+    expect(x(paths.AUDIOS_PAGE), 600);
+    expect(x('player'), 600);
+    await mouse.moveTo(const Offset(6, 300));
+    await tester.pump(const Duration(milliseconds: 60));
+    await mouse.moveTo(const Offset(300, 300));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(x('player'), 600);
+    await mouse.moveTo(const Offset(6, 300));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(x(paths.AUDIOS_PAGE), 732);
+    expect(x('player'), 732);
+    expect(tester.getCenter(find.byType(TextField)), titleCenter);
+    final menu = find.byType(SideNav);
+    for (final label in ['搜索', '设置']) {
+      expect(
+          find.descendant(of: menu, matching: find.text(label)), findsNothing);
+    }
+    final gear = find.byTooltip('设置');
+    final position = tester.getCenter(gear);
+    expect(position.dx, lessThan(60));
+    expect(position.dy, greaterThan(620));
+    await mouse.moveTo(position);
+    await tester.tap(gear);
+    await tester.pumpAndSettle();
+    expect(find.text(paths.SETTINGS_PAGE), findsOneWidget);
+    await mouse.moveTo(const Offset(800, 300));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(x('player'), 732);
+    await mouse.moveTo(position);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(x('player'), 732);
+    await mouse.moveTo(const Offset(800, 300));
+    await tester.pump(const Duration(milliseconds: 330));
+    await tester.pumpAndSettle();
+    expect(x('player'), 600);
+    pinned.value = true;
+    await tester.pumpAndSettle();
+    await mouse.moveTo(position);
+    await mouse.moveTo(const Offset(800, 300));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(x('player'), 732);
+    tester.view.physicalSize = const Size(800, 600);
+    await tester.pumpAndSettle();
+    expect(x('player'), 440);
+    tester.view.physicalSize = const Size(507, 600);
+    await tester.pumpAndSettle();
+    expect(x('player'), 253.5);
+    expect(find.byTooltip('打开导航栏'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ctrl+F and the title field preserve search and album state',
       (tester) async {
     tester.view.physicalSize = const Size(507, 680);
     tester.view.devicePixelRatio = 1;
@@ -59,17 +157,24 @@ void main() {
         const MethodChannel('hotkey_manager'), (_) async => null);
     final prefs = AppPreference.instance;
     final oldQueries = prefs.recentSearches.value;
-    final oldPage = prefs.startPage;
     prefs.recentSearches.value = const [];
     addTearDown(() {
       prefs.recentSearches.value = oldQueries;
-      prefs.startPage = oldPage;
     });
     final scroll = ScrollController();
     addTearDown(scroll.dispose);
     final router = GoRouter(
-      initialLocation: paths.ALBUMS_PAGE,
+      initialLocation: paths.UPDATING_DIALOG,
       routes: [
+        GoRoute(
+          path: paths.UPDATING_DIALOG,
+          builder: (_, __) => Material(
+            child: UpdatingStateView(
+              indexPath: Directory.current,
+              loadLibrary: () async {},
+            ),
+          ),
+        ),
         StatefulShellRoute.indexedStack(
           builder: (_, __, navigation) => AppShell(
             navigation: navigation,
@@ -81,6 +186,8 @@ void main() {
                 GoRoute(
                   path: destination.desPath,
                   builder: (_, __) => switch (destination.desPath) {
+                    paths.PRIVATE_FM_PAGE =>
+                      const Center(child: Text('FM 推荐预览')),
                     paths.ALBUMS_PAGE => _BrowsePage(scroll),
                     paths.SEARCH_PAGE => const SearchPage(),
                     _ => const SizedBox.shrink(),
@@ -114,6 +221,25 @@ void main() {
     );
     addTearDown(router.dispose);
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    expect(find.text('FM 推荐预览'), findsOneWidget);
+    expect(find.text('搜索本地音乐'), findsNothing);
+    expect(find.textContaining('在顶部输入'), findsNothing);
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    expect(find.text('搜索本地音乐'), findsOneWidget);
+    expect(find.textContaining('在顶部输入'), findsOneWidget);
+    await tester.tap(find.byTooltip('打开导航栏'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('私人 FM')).dy,
+        lessThan(tester.getTopLeft(find.text('音乐')).dy));
+    await tester.tap(find.text('私人 FM'));
+    await tester.pumpAndSettle();
+    expect(find.text('FM 推荐预览'), findsOneWidget);
+    expect(find.text('搜索本地音乐'), findsNothing);
+    await tester.tap(find.byTooltip('打开导航栏'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('专辑'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('切换筛选'));
     scroll.jumpTo(400);
@@ -151,6 +277,22 @@ void main() {
     router.pop();
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ActionChip, '红豆'), findsOneWidget);
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    await tester.tap(find.widgetWithText(ActionChip, '红豆'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(input).controller!.text, '红豆');
+    expect(find.text('Result: 红豆'), findsOneWidget);
+    await tester.enterText(input, '  传奇  ');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.text('Result: 传奇'), findsOneWidget);
+    expect(prefs.recentSearches.value, ['传奇', '红豆']);
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ActionChip, '传奇'), findsOneWidget);
+    expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
     expect(tester.takeException(), isNull);
   });
 }

@@ -117,7 +117,7 @@ class _FolderSelectorViewState extends State<FolderSelectorView> {
                       );
                       ArtistIdentityService.instance?.listenToLibrary();
                       if (context.mounted) {
-                        context.go(app_paths.AUDIOS_PAGE);
+                        context.go(app_paths.HOME_PAGE);
                       }
                     },
                   );

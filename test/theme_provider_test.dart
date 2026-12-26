@@ -24,6 +24,7 @@ void main() {
     ready.complete(0xffff0000);
     await Future.wait([first, second]);
     await theme.applyThemeFromImage(image);
+    expect(await theme.paletteFor(image), [0xffff0000]);
     expect(reads, 1);
     expect(updates, 1);
     expect(theme.lightScheme,

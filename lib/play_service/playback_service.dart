@@ -4,7 +4,12 @@ import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/application_shutdown.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/library/audio_path_key.dart';
+import 'package:coriander_player/library/fm_learning.dart';
+import 'package:coriander_player/play_service/fm_analyzer.dart';
+import 'package:coriander_player/library/playlist.dart'
+    show isLiked, playlistRevision;
 import 'package:coriander_player/library/library_update_coordinator.dart';
+import 'package:coriander_player/library/private_fm.dart';
 import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/play_service/media_timeline_updater.dart';
 import 'package:coriander_player/play_service/playback_history_service.dart';
@@ -171,17 +176,24 @@ class PlaybackService extends ChangeNotifier
   PlaybackService(this.playService, {BassPlayer? player, SmtcFlutter? media})
       : _player = player ?? BassPlayer(),
         _smtc = media ?? SmtcFlutter() {
+    playlistRevision.addListener(_favoriteChanged);
     _playerStateStreamSub = playerStateStream.listen((event) {
       if (_closed) return;
       if (event == PlayerState.completed) {
+        _fmListen?.finish(completed: true);
+        _fmListen = null;
         _endHistorySession();
         _autoNextAudio();
       } else if (event == PlayerState.stopped ||
           event == PlayerState.pausedDevice ||
           event == PlayerState.paused) {
-        if (event == PlayerState.stopped) _endHistorySession();
+        if (event == PlayerState.stopped) {
+          _fmListen = null;
+          _endHistorySession();
+        }
         _updateMediaState(SMTCState.paused);
       } else if (event == PlayerState.playing) {
+        _analyzer?.interrupt();
         _updateMediaState(SMTCState.playing);
       }
     });
@@ -208,6 +220,7 @@ class PlaybackService extends ChangeNotifier
     _positionStreamSub = positionStream.listen((progress) {
       _timeline.update((progress * 1000).floor());
       if (nowPlaying != null && playerState != PlayerState.unknown) {
+        _fmListen?.progress(progress);
         _playbackHistoryService?.recordPosition(
           Duration(milliseconds: (progress * 1000).round()),
         );
@@ -317,6 +330,7 @@ class PlaybackService extends ChangeNotifier
 
   bool _applyQueueEdit(bool changed) {
     if (!changed) return false;
+    _leaveFm();
     _playlistIndex = playbackContext.currentIndex;
     playlist.value = playbackContext.items;
     // Explicit edits become the new order, including when leaving shuffle mode.
@@ -344,8 +358,15 @@ class PlaybackService extends ChangeNotifier
 
   /// Rebind metadata only: do not reload the decoder, seek or restart history.
   void reconcileLibrary(AudioLibrary library) {
+    _analyzer?.interrupt();
+    _fmNext = null;
     playbackContext.reconcileLibrary(library);
     playlist.value = playbackContext.items;
+    if (_fmQueue.isNotEmpty) {
+      _fmQueue = [
+        for (final (i, pick) in _fmQueue.indexed) pick.rebind(playlist.value[i])
+      ];
+    }
     _playlistBackup = _playlistBackup
         .map((audio) => library.audioForPath(audio.path) ?? audio)
         .toList();
@@ -416,6 +437,7 @@ class PlaybackService extends ChangeNotifier
   ValueNotifier<PlayMode> get playMode => _playMode;
 
   void setPlayMode(PlayMode playMode) {
+    if (_fmQueue.isNotEmpty) stopFm();
     this.playMode.value = playMode;
     _pref.playMode = playMode;
   }
@@ -460,6 +482,8 @@ class PlaybackService extends ChangeNotifier
     int audioIndex,
     List<Audio> playlist, {
     Duration initialPosition = Duration.zero,
+    bool manual = false,
+    bool replay = false,
   }) async {
     if (_closed || ApplicationShutdown.production().isClosing) return;
     if (audioIndex < 0 || audioIndex >= playlist.length) return;
@@ -469,8 +493,12 @@ class PlaybackService extends ChangeNotifier
       return;
     }
     final generation = ++_loadGeneration;
+    _analyzer?.interrupt();
+    final previous = _fmListen;
     _requestedIndex = audioIndex;
     try {
+      final playing =
+          previous != null && manual && playerState == PlayerState.playing;
       final previousPosition = _player.position;
       if (!await _player.setSourceAsync(audio.path) ||
           _closed ||
@@ -489,12 +517,24 @@ class PlaybackService extends ChangeNotifier
       playService.lyricService.updateLyric();
 
       _startPlayer();
+      if (previous != null && identical(previous, _fmListen)) {
+        previous.progress(previousPosition);
+        previous.finish(manual: playing, replay: replay);
+      }
+      _fmListen = null;
+      if (_fmQueue.isNotEmpty && identical(playlist, this.playlist.value)) {
+        final pick = _fmQueue[audioIndex];
+        _fmListen = FmListen(_learning, audio.path, pick.features,
+            DateTime.now(), audio.duration.toDouble());
+        _fmLiked = isLiked(audio);
+      }
       _startHistorySession(audio, initialPosition: initialPosition);
       notifyListeners();
       ThemeProvider.instance.applyThemeFromAudio(nowPlaying!);
 
       _updateMediaState(SMTCState.playing);
       _updateNowPlayingMetadata(audio);
+      _prefetchFm();
     } catch (err) {
       LOGGER.e("[load and play] $err");
       if (!_closed && generation == _loadGeneration) {
@@ -508,11 +548,161 @@ class PlaybackService extends ChangeNotifier
   /// 播放当前播放列表的第几项，只能用在播放列表界面
   @override
   void playIndexOfPlaylist(int audioIndex) {
-    unawaited(_loadAndPlay(audioIndex, playlist.value));
+    unawaited(_loadAndPlay(audioIndex, playlist.value,
+        manual: audioIndex > playlistIndex,
+        replay: audioIndex == playlistIndex));
+  }
+
+  final _learning = FmLearning();
+  FmAnalyzer? _analyzer;
+  FmAnalyzer? get fmAnalyzer {
+    final history = _playbackHistoryService;
+    if (history == null || _closed) return null;
+    return _analyzer ??= FmAnalyzer(
+      directory: history.store.directory.path,
+      canAnalyze: () =>
+          !_closed &&
+          _requestedIndex == null &&
+          (nowPlaying == null ||
+              playerState == PlayerState.paused ||
+              playerState == PlayerState.stopped),
+    );
+  }
+
+  FmListen? _fmListen;
+  bool _fmLiked = false;
+  FmSignal? get fmChoice => _fmListen?.choice;
+  @visibleForTesting
+  List<FmSample> get fmSamples => _learning.samples;
+
+  void _favoriteChanged() {
+    if (_closed || _fmListen == null || nowPlaying == null) return;
+    final liked = isLiked(nowPlaying!);
+    if (liked == _fmLiked) return;
+    _fmLiked = liked;
+    if (liked || fmChoice == FmSignal.favorite) {
+      _chooseFm(liked ? FmSignal.favorite : null);
+    }
+  }
+
+  void rateFm(bool more) {
+    final signal = more ? FmSignal.more : FmSignal.less;
+    _chooseFm(fmChoice == signal ? null : signal);
+  }
+
+  void _chooseFm(FmSignal? choice) {
+    if (_closed || _fmListen == null || _requestedIndex != null) return;
+    _fmListen!.choose(choice);
+    _fmNext = null;
+    _prefetchFm();
+    notifyListeners();
+  }
+
+  List<FmPick> _fmQueue = const [];
+  List<FmPick> get fmQueue => _fmQueue;
+  Future<List<FmPick>>? _fmNext;
+  bool _shuffleBeforeFm = false;
+  int _fmExploration = 50;
+  PlayMode? _modeBeforeFm;
+
+  Future<List<FmPick>> recommendFm({List<String> previous = const []}) async {
+    final history = _playbackHistoryService;
+    if (history != null) await _learning.load(history.store);
+    return loadPrivateFm(
+      soundDirectory: history?.store.directory.path,
+      soundMode: _pref.fmSound,
+      feedback: _learning.samples,
+      history: _playbackHistoryService?.events ?? const [],
+      exploration: _pref.fmExploration,
+      tail: [if (nowPlaying != null) nowPlaying!.path],
+      previous: previous,
+    );
+  }
+
+  void playFm(List<FmPick> picks, {int index = 0}) {
+    if (index < 0 || index >= picks.length || _closed) return;
+    _fmListen = null;
+    if (_fmQueue.isEmpty) {
+      _shuffleBeforeFm = shuffle.value;
+      _modeBeforeFm = playMode.value;
+    }
+    shuffle.value = false;
+    playMode.value = PlayMode.forward;
+    _fmExploration = _pref.fmExploration;
+    _setFmQueue(picks, index);
+  }
+
+  void _setFmQueue(List<FmPick> picks, int index, {bool manual = false}) {
+    _fmNext = null;
+    _fmQueue = List.unmodifiable(picks);
+    _playlistBackup = [for (final pick in picks) pick.audio];
+    _replacePlaylist(_playlistBackup, index);
+    unawaited(_loadAndPlay(index, playlist.value, manual: manual));
+  }
+
+  void _leaveFm({bool restoreShuffle = false}) {
+    if (_fmQueue.isEmpty) return;
+    _fmListen = null;
+    _fmNext = null;
+    _fmQueue = const [];
+    playMode.value = _modeBeforeFm!;
+    if (restoreShuffle) shuffle.value = _shuffleBeforeFm;
+  }
+
+  void stopFm() {
+    _leaveFm();
+    notifyListeners();
+  }
+
+  // Prepare one batch off the playback path. The current queue stays intact
+  // until the boundary, including when the user goes back or edits it.
+  void _prefetchFm() {
+    if (_fmQueue.isEmpty || _fmQueue.length - playlistIndex > 5) return;
+    _fmNext ??= loadPrivateFm(
+      soundDirectory: _playbackHistoryService?.store.directory.path,
+      soundMode: _pref.fmSound,
+      feedback: _learning.samples,
+      history: _playbackHistoryService?.events ?? const [],
+      exploration: _fmExploration,
+      tail: [if (nowPlaying != null) nowPlaying!.path],
+      upcoming: [
+        for (final pick in _fmQueue.skip(playlistIndex + 1)) pick.audio.path
+      ],
+      previous: [
+        for (final pick in _fmQueue.reversed.take(20)) pick.audio.path
+      ],
+    ).catchError((Object error, StackTrace trace) {
+      LOGGER.e('[private fm] $error', stackTrace: trace);
+      return <FmPick>[];
+    });
+  }
+
+  Future<void> _advanceFm({bool manual = false}) async {
+    _prefetchFm();
+    final pending = _fmNext;
+    final generation = _loadGeneration;
+    final next = await pending;
+    if (_closed ||
+        generation != _loadGeneration ||
+        pending != _fmNext ||
+        next == null ||
+        ApplicationShutdown.production().isClosing) {
+      return;
+    }
+    if (next.isEmpty) {
+      stopFm();
+      return;
+    }
+    // Retain one page for Previous, without growing a queue indefinitely.
+    final keep = _fmQueue
+        .skip((_fmQueue.length - 20).clamp(0, _fmQueue.length))
+        .toList();
+    _setFmQueue([...keep, ...next], keep.length, manual: manual);
   }
 
   /// 播放playlist[audioIndex]并设置播放列表为playlist
   void play(int audioIndex, List<Audio> playlist) {
+    _leaveFm(restoreShuffle: true);
     if (shuffle.value) {
       final shuffled = List<Audio>.from(playlist);
       final willPlay = shuffled.removeAt(audioIndex);
@@ -530,6 +720,7 @@ class PlaybackService extends ChangeNotifier
   }
 
   void shuffleAndPlay(List<Audio> audios) {
+    _leaveFm();
     final shuffled = List<Audio>.from(audios)..shuffle();
     _playlistBackup = List.from(audios);
 
@@ -550,6 +741,7 @@ class PlaybackService extends ChangeNotifier
   void useShuffle(bool flag) {
     if (nowPlaying == null) return;
     if (flag == shuffle.value) return;
+    if (_fmQueue.isNotEmpty) stopFm();
 
     if (flag) {
       _playlistBackup = List<Audio>.from(playlist.value);
@@ -574,18 +766,24 @@ class PlaybackService extends ChangeNotifier
 
     if (_playlistIndex! < playlist.value.length - 1) {
       unawaited(_loadAndPlay(_playlistIndex! + 1, playlist.value));
+    } else if (_fmQueue.isNotEmpty) {
+      unawaited(_advanceFm());
     }
   }
 
-  void _nextAudio_loop() {
+  void _nextAudio_loop({bool manual = false}) {
     if (_playlistIndex == null) return;
 
     int newIndex = (_requestedIndex ?? _playlistIndex!) + 1;
     if (newIndex >= playlist.value.length) {
+      if (_fmQueue.isNotEmpty) {
+        unawaited(_advanceFm(manual: manual));
+        return;
+      }
       newIndex = 0;
     }
 
-    unawaited(_loadAndPlay(newIndex, playlist.value));
+    unawaited(_loadAndPlay(newIndex, playlist.value, manual: manual));
   }
 
   void _nextAudio_singleLoop() {
@@ -610,7 +808,7 @@ class PlaybackService extends ChangeNotifier
   }
 
   /// 手动下一曲时默认循环播放列表
-  void nextAudio() => _nextAudio_loop();
+  void nextAudio() => _nextAudio_loop(manual: true);
 
   /// 手动上一曲时默认循环播放列表
   void lastAudio() {
@@ -652,6 +850,7 @@ class PlaybackService extends ChangeNotifier
   /// 恢复播放
   void start() {
     if (_closed || ApplicationShutdown.production().isClosing) return;
+    _analyzer?.interrupt();
     try {
       final state = _player.playerState;
       // A rebuilt button or a media key sees STOPPED after the one-shot
@@ -698,11 +897,17 @@ class PlaybackService extends ChangeNotifier
 
   /// 再次播放。在顺序播放完最后一曲时再次按播放时使用。
   /// 与 [start] 的差别在于它会通知重绘组件
-  void playAgain() => _nextAudio_singleLoop();
+  void playAgain() {
+    if (_playlistIndex != null) {
+      unawaited(_loadAndPlay(playlistIndex, playlist.value, replay: true));
+    }
+  }
 
   void seek(double position) {
     if (_closed || ApplicationShutdown.production().isClosing) return;
+    _fmListen?.progress(_player.position);
     _player.seek(position);
+    _fmListen?.progress(position, seek: true);
     _timeline.update((position * 1000).floor(), immediate: true);
     _playbackHistoryService?.recordSeek(
       Duration(milliseconds: (position * 1000).round()),
@@ -712,6 +917,8 @@ class PlaybackService extends ChangeNotifier
 
   /// Stop progress changes and await the history write before the window exits.
   Future<void> prepareForShutdown() async {
+    _analyzer?.interrupt();
+    _fmListen = null;
     _loadGeneration++;
     _requestedIndex = null;
     _player.cancelPendingSources();
@@ -733,6 +940,13 @@ class PlaybackService extends ChangeNotifier
 
   Future<void> _close() async {
     _closed = true;
+    _analyzer?.close();
+    playlistRevision.removeListener(_favoriteChanged);
+    _fmListen = null;
+    final saveLearning = _learning
+        .flush()
+        .timeout(const Duration(milliseconds: 350), onTimeout: () {});
+    _fmNext = null;
     _loadGeneration++;
     _pendingMetadata = null;
     _playbackRequestGate.begin();
@@ -742,6 +956,7 @@ class PlaybackService extends ChangeNotifier
     );
     await _playbackHistoryService?.endSession(flush: true);
     await Future.wait([
+      saveLearning,
       _playerStateStreamSub.cancel(),
       _positionStreamSub.cancel(),
     ]);

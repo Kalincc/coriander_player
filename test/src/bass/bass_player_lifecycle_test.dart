@@ -1,11 +1,15 @@
 // ignore_for_file: non_constant_identifier_names
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
+import 'dart:io';
 
 import 'package:coriander_player/application_shutdown.dart';
 import 'package:coriander_player/app_settings.dart';
 import 'package:coriander_player/library/audio_library.dart';
+import 'package:coriander_player/library/fm_learning.dart';
+import 'package:coriander_player/library/playlist.dart';
 import 'package:coriander_player/lyric/lyric_source.dart';
 import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/play_service/playback_service.dart';
@@ -117,6 +121,142 @@ void main() {
     player.setSource('next.flac');
     expect(native.released, [1]);
     expect(player.captureSnapshot().path, 'next.flac');
+  });
+
+  testWidgets('FM worker, end of batch, previous and normal playback handoff',
+      (tester) async {
+    final dynamicTheme = AppSettings.instance.dynamicTheme;
+    AppSettings.instance.dynamicTheme = false;
+    final native = _Bass()..bytesPerSecond = 352800;
+    final media = _Media();
+    final service = PlayService.forTesting(
+        player: BassPlayer.forTesting(native, _Wasapi()), media: media);
+    final player = service.playbackService;
+    final songs = [
+      for (var i = 0; i < 3; i++)
+        Audio('FM $i', 'Artist $i', 'Album', 1, 180, 320, 44100,
+            'D:/fm-$i.flac', 0, 0, null)
+    ];
+    for (final song in songs) {
+      setLyricSourceForPath(song.path, LyricSource(LyricSourceType.local));
+    }
+    try {
+      final result = await tester.runAsync(() async {
+        final dir = await Directory.systemTemp.createTemp('private_fm_');
+        try {
+          final file = File('${dir.path}/index.json');
+          await file.writeAsString(jsonEncode({
+            'folders': [
+              {
+                'path': 'D:/',
+                'modified': 0,
+                'latest': 0,
+                'audios': songs.map((s) => s.toMap()).toList()
+              }
+            ]
+          }));
+          await AudioLibrary.initFromIndex(indexFile: file);
+          return await player.recommendFm();
+        } finally {
+          await dir.delete(recursive: true);
+        }
+      });
+      expect(result, hasLength(3));
+      final picks = result!;
+      expect(picks.first.audio,
+          same(AudioLibrary.instance.audioForPath(picks.first.audio.path)));
+      player.shuffle.value = true;
+      player.playMode.value = PlayMode.singleLoop;
+      player.playFm(picks, index: 2);
+      await tester.pump();
+      expect(player.nowPlaying, picks.last.audio);
+      expect(player.shuffle.value, isFalse);
+      expect(player.playMode.value, PlayMode.forward);
+      native
+        ..positionBytes = 203500432
+        ..total = 203526608
+        ..active = bass.BASS_ACTIVE_STOPPED;
+      await tester.pump(const Duration(milliseconds: 33));
+      await tester.pump(const Duration(milliseconds: 300));
+      for (var i = 0; i < 100 && player.playlistIndex == 2; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(player.playlistIndex, 3);
+      expect(player.fmSamples.single.signal, FmSignal.complete);
+      expect(player.nowPlaying, isNot(picks.last.audio));
+      player.lastAudio();
+      await tester.pump();
+      expect(player.nowPlaying, picks.last.audio);
+      player.play(0, songs);
+      await tester.pump();
+      expect(player.fmQueue, isEmpty);
+      expect(player.playMode.value, PlayMode.singleLoop);
+      expect(player.shuffle.value, isTrue);
+      expect(player.nowPlaying, songs.first);
+      player.playFm(picks);
+      await tester.pump();
+      expect(player.fmSamples, hasLength(1));
+      native.positionBytes = 352800;
+      native.failOpen = true;
+      player.nextAudio();
+      await tester.pump();
+      expect(player.nowPlaying, picks.first.audio);
+      expect(player.fmSamples, hasLength(1));
+      native.failOpen = false;
+      native.active = bass.BASS_ACTIVE_PAUSED;
+      player.nextAudio();
+      await tester.pump();
+      expect(player.nowPlaying, picks[1].audio);
+      expect(player.fmSamples, hasLength(1));
+      player.lastAudio();
+      await tester.pump();
+      player.nextAudio();
+      await tester.pump();
+      expect(player.fmSamples.last.signal, FmSignal.skip);
+      expect(player.fmSamples, hasLength(2));
+      player.playAgain();
+      await tester.pump();
+      expect(player.fmSamples.last.signal, FmSignal.replay);
+      expect(player.fmSamples, hasLength(3));
+      final liked = Playlist(likedPlaylistName, {}, isSystem: true);
+      PLAYLISTS.add(liked);
+      try {
+        addAudioToPlaylist(liked, player.nowPlaying!);
+        expect(player.fmChoice, FmSignal.favorite);
+        removeAudioFromPlaylist(liked, player.nowPlaying!.path);
+        expect(player.fmChoice, isNull);
+      } finally {
+        PLAYLISTS.remove(liked);
+      }
+      player.rateFm(true);
+      player.rateFm(false);
+      expect(player.fmSamples.last.signal, FmSignal.less);
+      expect(player.fmSamples, hasLength(4));
+      player.rateFm(false);
+      expect(player.fmSamples, hasLength(3));
+      player.playIndexOfPlaylist(0);
+      await tester.pump();
+      player.removeQueueItem(1);
+      expect(player.fmQueue, isEmpty);
+      expect(player.fmSamples, hasLength(3));
+      expect(player.playlist.value, hasLength(2));
+      player.playFm(picks);
+      await tester.pump();
+      await player.prepareForShutdown();
+      expect(player.fmSamples, hasLength(3));
+    } finally {
+      media.closed.complete();
+      await tester.runAsync(() async {
+        await service.close().timeout(const Duration(seconds: 3));
+        await media.events.close();
+      });
+      AppSettings.instance.dynamicTheme = dynamicTheme;
+      for (final song in songs) {
+        LYRIC_SOURCES.remove(song.path);
+      }
+    }
   });
 
   // Observed STOPPED positions and lengths from kalin.23, in PCM bytes.

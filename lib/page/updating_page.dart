@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:coriander_player/app_preference.dart';
+import 'package:coriander_player/app_paths.dart' as app_paths;
 import 'package:coriander_player/app_settings.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/library/artist_identity_service.dart';
@@ -116,7 +116,7 @@ class _UpdatingStateViewState extends State<UpdatingStateView> {
         return;
       }
       if (mounted) {
-        context.go(AppPreference.instance.startPage);
+        context.go(app_paths.HOME_PAGE);
       }
     } catch (error, trace) {
       if (mounted) setState(() => _error = error);

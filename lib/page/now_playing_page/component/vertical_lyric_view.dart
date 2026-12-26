@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'immersive_stage.dart';
 
 import 'package:coriander_player/lyric/lyric.dart';
 import 'package:coriander_player/lyric/lyric_timing.dart';
@@ -77,8 +78,9 @@ class _VerticalLyricViewState extends State<VerticalLyricView> {
                               ? noLyricWidget
                               : _VerticalLyricScrollView(lyric: lyricNullable),
                         },
-                        if (isHovering ||
-                            lyricViewController.keepControlsVisible)
+                        if (!ImmersiveStage.hidden(context) &&
+                            (isHovering ||
+                                lyricViewController.keepControlsVisible))
                           const Align(
                             alignment: Alignment.bottomRight,
                             child: LyricViewControls(),

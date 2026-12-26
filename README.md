@@ -1,19 +1,52 @@
 # Coriander Player：一款使用 Material You 配色的本地音乐播放器。
 
-## Windows 下载 · [v1.5.1-kalin.27](https://github.com/Kalincc/coriander_player/releases/tag/v1.5.1-kalin.27)
+## Windows 下载 · [v1.5.1-kalin.28](https://github.com/Kalincc/coriander_player/releases/tag/v1.5.1-kalin.28)
 
-[下载安装版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.27/Coriander.Player.1.5.1-kalin.27.Setup.exe) · [下载便携版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.27/Coriander.Player.1.5.1-kalin.27.Portable.zip) · [SHA-256 校验文件](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.27/SHA256SUMS.txt)
+[下载安装版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.28/Coriander.Player.1.5.1-kalin.28.Setup.exe) · [下载便携版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.28/Coriander.Player.1.5.1-kalin.28.Portable.zip) · [SHA-256 校验文件](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.28/SHA256SUMS.txt)
 
 > 使用 `1.5.1-kalin.23` 安装版时，建议先保存更改，手动下载安装包，确认旧版进程完全退出后再覆盖安装。旧版退出卡住时，应用内更新也可能无法完成。
 
 ### 本版更新
 
-- 精简图标字体，主程序和桌面歌词共用 Flutter 引擎与国际化数据。桌面歌词保留独立窗口和插件。
-- 新增「封面环绕」「双侧声场」和可独立开启的「粒子星海」。双侧声场使用同一组频谱数据镜像显示。
-- 在播放详情页的「频谱可视化 → 高级设置」中可调整高度、密度、灵敏度、平滑程度、不透明度、颜色、峰值、对称排列及帧率上限。
-- 共享播放的缓冲目标从 500 毫秒提高到 1000 毫秒。检测到明显停顿或频谱采样耗时偏长时，临时降低频谱刷新率，并记录严重慢帧和频谱采样耗时，便于排查偶发卡顿。
+- **私人 FM 成为首页**。启动后先预览本地推荐，点「播放 FM」或某首歌才会切换队列。可以调节探索度、换一批，或用赞和踩反馈偏好。
+- **按听感找歌**。在「私人 FM → 听感」可选相似推荐或音乐漫游。首次使用需另行下载约 17.2 MiB 的模型，分析在本机进行。普通 FM 无需下载模型。
+- **导航与搜索**。鼠标移到左边缘展开导航栏，通过左下角齿轮进入「设置 → 外观」可固定导航栏。点击顶部搜索框或按 Ctrl+F 查看最近搜索，支持歌曲、艺术家、专辑和歌词。
+- **沉浸式播放**。新增专辑流光、极光、律动呼吸等背景和可开关唱针的黑胶唱片。按 F11 可全屏，静置 3 秒自动隐藏控件，移动鼠标即可唤回。
 
 **便携版升级**请完整解压到新文件夹。桌面歌词组件位置已调整，直接覆盖旧文件夹会留下旧版运行库。
+
+## 导航与搜索
+
+主窗口默认收起左侧导航栏，内容和底部播放栏随窗口居中。将鼠标移到左边缘稍作停留即可展开，移开后自动收起。点击导航栏左下角的齿轮，在「设置 → 外观」中开启「固定左侧导航栏」可让它常驻。窄窗口使用左上角菜单按钮打开抽屉。
+
+每次启动并加载音乐库后，默认显示导航栏第一项「私人 FM」，不会自动开始播放。点击顶部搜索框或按 Ctrl + F 可打开搜索页，输入歌曲、艺术家、专辑或歌词后按回车。点击输入框右侧的清除按钮可回到最近搜索。
+
+## 私人 FM
+
+「私人 FM」每批最多推荐 20 首本地歌曲，每首都附有推荐理由。「探索度」控制近一年没有有效收听记录且未收藏的歌曲所占的目标比例，默认 50%，候选不足时会用另一类歌曲补齐。「换一批」和调节探索度只会更新预览。点「播放 FM」或某一首歌后才会切换队列。
+
+- 推荐参考「我喜欢」、有效播放历史和最近听过的歌，优先找出曾在相似听歌时段一起出现的歌曲，也会重新推荐过去听过多次、至少 30 天没听的旧歌。曲库较小时会放宽重复限制。
+- 播放时在后台准备下一批，自动续播。点「停止自动推荐」会保留当前歌曲和队列。手动编辑队列、更改播放模式或播放其他歌单也会退出 FM。
+- 开启 FM 后，点击「下一首」旁的赞或踩，可以多推荐类似歌曲或减少推荐。再次点击可撤销，改选会替换本次反馈。反馈在下次生成推荐时生效，当前队列顺序保持不变。想立即看新结果，可以点「换一批」。
+- 推荐会参考当地时间和以往相近时段的收听习惯。FM 播放期间，主动收藏、重播、听完或听满七成后切歌可增加推荐权重。播放不足 10 秒就手动切到下一首会降低权重，短期内反复跳过会加重降权。暂停、退出、切回普通歌单和播放失败本身不算跳过。拖动进度跳过的时长不计入收听时长。
+- 推荐计算留在本机，不上传听歌数据，无需下载模型。没有历史记录时可以直接从曲库探索。LinUCB 使用最近 256 条 FM 反馈学习偏好，反馈包含歌曲路径、时间、行为和推荐特征，单独保存在 `Documents\coriander_player\fm_feedback.json`。快速跳过不会写入听歌报告。
+
+### 离线听感推荐（可选）
+
+打开「私人 FM → 听感」，暂停播放后点「下载模型并分析」。第一次会从 essentia.upf.edu 下载约 17.2 MiB 的模型。分析期间可以关闭面板，恢复播放会停止分析，下次点「继续分析」即可接着处理。完成后选模式并点「应用到 FM」，通过「播放 FM」启用新队列。
+
+- **相似推荐**围绕当前歌曲或近期听过的歌推荐。**音乐漫游**会参考上一首推荐的歌曲，逐步改变听感。两种模式都保留收藏、时段、反馈和探索度等因素。未分析的歌曲仍可入选。缺少模型或听感索引时，普通私人 FM 仍可使用。
+- 默认关闭。独立低优先级程序 `coriander_fm.exe` 使用 Windows ML 在本地运行模型，从每首歌最多取三个短片段。过短、静音、损坏或不支持的文件可能会跳过。播放期间只读取缓存，不运行模型。音乐文件和听歌记录不会上传。
+- 模型和听感缓存分别位于 `Documents\coriander_player\fm_discogs_v1.onnx` 和 `fm_discogs_v1.bin`。每条缓存 1,312 字节，1 万首约 12.5 MiB。更新索引后可重新分析有变动的歌曲。关闭功能会保留缓存，退出播放器后可手动移除这两个文件。
+- 使用 Pablo Alonso / MTG 的 [Discogs-EffNet](https://essentia.upf.edu/models.html#discogs-effnet) 及其 [模型说明](https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.json)，许可为 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。模型不随播放器分发。为兼容旧版 Windows ML，本地副本校验通过后仅调整 ONNX IR 及算子集版本声明，保留原网络和权重。
+
+开发验证可将环境变量 `CORIANDER_FM_EXE` 指向与 BASS 目录同级的 `coriander_fm.exe`，将 `CORIANDER_FM_MODEL` 指向[原始 ONNX 模型](https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx)。运行 `flutter test --no-pub tool/fm_analyzer_smoke_test.dart` 会在临时目录用合成测试信号验证分析、中断续扫和缓存，不读取个人曲库。
+
+## 沉浸式播放
+
+- 在播放详情页点击右上角的渐变图标，可选自动、纯色、柔焦、专辑流光、极光、暗夜或律动呼吸。默认「自动」沿用原来的背景。律动呼吸在共享模式下会跟随低频变化，独占模式只保留背景动效。
+- 在唱片图标的菜单中选择「黑胶唱片」，再次打开菜单可开关唱针。原有的「唱片旋转」仍可用。
+- 按 F11 或点击全屏按钮进入全屏，静置 3 秒后隐藏控件，移动鼠标唤回，Esc 退出全屏。渐变图标菜单可关闭自动隐藏或开启沉浸时钟。
 
 ## 播放详情页频谱
 
@@ -113,7 +146,7 @@ Windows 开发环境可运行 `powershell -NoProfile -ExecutionPolicy Bypass -Fi
 
 ## 软件内快捷键
 页面中有文本框且处于输入状态时会自动忽略播放快捷键。如果要使用播放快捷键，可以点击输入框以外的地方，再次使用。
-- Ctrl + F：在主窗口打开搜索，也可点击标题栏的搜索图标。最近 8 条查询仅在本机保存，可在搜索页清空；切换左侧栏目不会重置已打开页面的滚动位置和筛选状态。
+- Ctrl + F：聚焦顶部搜索框。最近 8 条查询仅在本机保存，可在搜索页清空。切换左侧栏目会保留已打开页面的滚动位置和筛选状态。
 - Esc：返回上一级
 - 空格：暂停/播放
 - Ctrl + 左方向键：上一曲
@@ -178,10 +211,10 @@ Windows 开发环境可运行 `powershell -NoProfile -ExecutionPolicy Bypass -Fi
 Windows 完整便携包请按 [Release 工作流](.github/workflows/release.yml) 配置 Flutter、Rust 和 Visual Studio C++ 构建环境，在仓库根目录执行以下命令。脚本会重建 `build\release-work` 和 `dist`，标签须与 `pubspec.yaml` 版本一致。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package_windows.ps1 -Tag v1.5.1-kalin.27
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package_windows.ps1 -Tag v1.5.1-kalin.28
 ```
 
-脚本会编译播放器和固定版本的 [desktop_lyric](https://github.com/Ferry-200/desktop_lyric.git)，自动应用通信和运行库补丁，裁剪图标字体并校验 BASS 插件。两个 EXE 同在根目录，歌词资源保存在 `desktop_lyric\data`，歌词插件以 `lyric_` 开头。请保留整个目录结构。
+脚本会编译播放器和固定版本的 [desktop_lyric](https://github.com/Ferry-200/desktop_lyric.git)，自动应用通信和运行库补丁，裁剪图标字体并校验 BASS 插件。主程序、听感分析程序 `coriander_fm.exe` 和桌面歌词程序都在根目录，歌词资源保存在 `desktop_lyric\data`，歌词插件以 `lyric_` 开头。请保留整个目录结构。
 
 
 ## 歌词特性解释

@@ -93,14 +93,16 @@ class _NowPlayingPage_SmallState extends State<_NowPlayingPage_Small> {
             ),
           ),
           const SizedBox(height: 8.0),
-          const Padding(
+          const PlayerChrome(
+              child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 16),
             child: _NowPlayingSlider(),
-          ),
+          )),
           const SizedBox(height: 8.0),
-          const _NowPlayingMainControls(),
+          const PlayerChrome(child: _NowPlayingMainControls()),
           const SizedBox(height: 8.0),
-          Row(
+          PlayerChrome(
+              child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _NowPlayingShuffleSwitch(),
@@ -116,7 +118,7 @@ class _NowPlayingPage_SmallState extends State<_NowPlayingPage_Small> {
               ),
               _NowPlayingMoreAction(),
             ],
-          )
+          ))
         ],
       ),
     );
@@ -150,7 +152,7 @@ class _NowPlayingSmallViewSwitchState
           borderRadius: BorderRadius.circular(16.0),
           type: MaterialType.transparency,
           child: Opacity(
-            opacity: visible ? 1.0 : 0.0,
+            opacity: visible && !ImmersiveStage.hidden(context) ? 1.0 : 0.0,
             child: InkWell(
               borderRadius: BorderRadius.circular(16.0),
               hoverColor: scheme.onSecondaryContainer.withOpacity(0.08),

@@ -39,12 +39,14 @@ class ThemeProvider extends ChangeNotifier {
 
   ThemeProvider._();
   ThemeProvider.forTesting({Future<int> Function(ImageProvider)? seedLoader})
-      : _seedLoader = seedLoader ?? _loadThemeSeed,
+      : _seedLoader = seedLoader == null
+            ? _loadThemePalette
+            : ((image) async => [await seedLoader(image)]),
         _sendDesktop = false;
 
-  Future<int> Function(ImageProvider) _seedLoader = _loadThemeSeed;
+  Future<List<int>> Function(ImageProvider) _seedLoader = _loadThemePalette;
   bool _sendDesktop = true;
-  final _seeds = <ImageProvider, Future<int>>{};
+  final _seeds = <ImageProvider, Future<List<int>>>{};
 
   static ThemeProvider get instance {
     _instance ??= ThemeProvider._();
@@ -77,6 +79,21 @@ class ThemeProvider extends ChangeNotifier {
     });
   }
 
+  Future<List<int>> paletteFor(ImageProvider image) {
+    var seed = _seeds.remove(image);
+    if (seed == null) {
+      late final Future<List<int>> loading;
+      loading = _seedLoader(image).catchError((Object error, StackTrace trace) {
+        if (identical(_seeds[image], loading)) _seeds.remove(image);
+        Error.throwWithStackTrace(error, trace);
+      });
+      seed = loading;
+    }
+    _seeds[image] = seed;
+    if (_seeds.length > 64) _seeds.remove(_seeds.keys.first);
+    return seed;
+  }
+
   /// Both palettes share one extraction; an old song cannot repaint a newer one.
   Future<void> applyThemeFromImage(ImageProvider image,
       {int? generation}) async {
@@ -84,19 +101,7 @@ class ThemeProvider extends ChangeNotifier {
     final timings =
         OperationTimings('cover theme', report: _sendDesktop ? null : (_) {});
     try {
-      var seed = _seeds.remove(image);
-      if (seed == null) {
-        late final Future<int> loading;
-        loading =
-            _seedLoader(image).catchError((Object error, StackTrace trace) {
-          if (identical(_seeds[image], loading)) _seeds.remove(image);
-          Error.throwWithStackTrace(error, trace);
-        });
-        seed = loading;
-      }
-      _seeds[image] = seed;
-      if (_seeds.length > 64) _seeds.remove(_seeds.keys.first);
-      final color = Color(await seed);
+      final color = Color((await paletteFor(image)).first);
       if (request != _themeGeneration || color == _appliedSeed) return;
       _appliedSeed = color;
       lightScheme =
@@ -216,7 +221,7 @@ class ThemeProvider extends ChangeNotifier {
   //     );
 }
 
-Future<int> _loadThemeSeed(ImageProvider provider) async {
+Future<List<int>> _loadThemePalette(ImageProvider provider) async {
   final stream = ResizeImage.resizeIfNeeded(112, 112, provider)
       .resolve(const ImageConfiguration());
   final ready = Completer<ImageInfo>();
@@ -230,7 +235,7 @@ Future<int> _loadThemeSeed(ImageProvider provider) async {
     final bytes =
         await info.image.toByteData(format: ui.ImageByteFormat.rawRgba);
     if (bytes == null) throw StateError('Cover has no pixels');
-    return await compute(themeSeedFromRgba,
+    return await compute(themePaletteFromRgba,
         bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes));
   } finally {
     stream.removeListener(listener);
@@ -239,7 +244,10 @@ Future<int> _loadThemeSeed(ImageProvider provider) async {
 }
 
 /// Same quantizer and scoring as ColorScheme.fromImageProvider, off the UI isolate.
-Future<int> themeSeedFromRgba(Uint8List bytes) async {
+Future<int> themeSeedFromRgba(Uint8List bytes) async =>
+    (await themePaletteFromRgba(bytes)).first;
+
+Future<List<int>> themePaletteFromRgba(Uint8List bytes) async {
   final pixels = Uint32List(bytes.length ~/ 4);
   for (var i = 0; i < pixels.length; i++) {
     final j = i * 4;
@@ -249,5 +257,8 @@ Future<int> themeSeedFromRgba(Uint8List bytes) async {
         bytes[j + 2];
   }
   final result = await QuantizerCelebi().quantize(pixels, 128);
-  return Score.score(result.colorToCount, desired: 1).first;
+  final seed = Score.score(result.colorToCount, desired: 1).first;
+  return {seed, ...Score.score(result.colorToCount, desired: 4)}
+      .take(4)
+      .toList(growable: false);
 }

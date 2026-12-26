@@ -5,6 +5,11 @@ import 'dart:ui';
 
 import 'package:coriander_player/app_preference.dart';
 import 'component/cover_motion.dart';
+import 'component/album_light.dart';
+import 'component/immersive_stage.dart';
+import 'package:coriander_player/hotkeys_helper.dart';
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyEvent, KeyDownEvent, LogicalKeyboardKey;
 import 'package:coriander_player/component/title_bar.dart';
 import 'package:coriander_player/component/now_playing_favorite_button.dart';
 import 'package:coriander_player/utils.dart';
@@ -54,56 +59,141 @@ class NowPlayingPage extends StatefulWidget {
 class _NowPlayingPageState extends State<NowPlayingPage> {
   final playbackService = PlayService.instance.playbackService;
   final _spectrumCover = SpectrumCoverGeometry();
+  final _stage = GlobalKey<ImmersiveStageState>();
+  final _full = ValueNotifier(false);
+  final pref = AppPreference.instance.nowPlayingPagePref;
+  @override
+  void initState() {
+    super.initState();
+    HotkeysHelper.exitPlaybackFullscreen = _escape;
+    HardwareKeyboard.instance.addHandler(_keyboard);
+  }
+
+  Future<void> _fullscreen(bool value) async {
+    await windowManager.setFullScreen(value);
+    final actual = await windowManager.isFullScreen();
+    if (mounted) _full.value = actual;
+  }
+
+  bool _escape() {
+    if (!_full.value || ModalRoute.of(context)?.isCurrent != true) return false;
+    if (_stage.currentState?.hasMenu == true) return true;
+    unawaited(_fullscreen(false));
+    return true;
+  }
+
+  bool _keyboard(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.f11 &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      unawaited(_fullscreen(!_full.value));
+      return true;
+    }
+    return false;
+  }
+
+  void _save() => unawaited(AppPreference.instance.save());
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_keyboard);
+    if (HotkeysHelper.exitPlaybackFullscreen == _escape) {
+      HotkeysHelper.exitPlaybackFullscreen = null;
+    }
+    _full.dispose();
     _spectrumCover.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    return ListenableBuilder(
+        listenable: Listenable.merge(
+            [_full, pref.backdrop, pref.autoHide, pref.showClock]),
+        builder: (context, _) {
+          final mode = pref.backdrop.value;
+          final theme = Theme.of(context);
+          final night = mode == PlaybackBackdrop.night;
+          final local = night
+              ? theme.copyWith(
+                  colorScheme: ColorScheme.fromSeed(
+                      seedColor: theme.colorScheme.primary,
+                      brightness: Brightness.dark))
+              : theme;
+          return Theme(
+              data: local,
+              child: ImmersiveStage(
+                  key: _stage,
+                  enabled: _full.value && pref.autoHide.value,
+                  clock: pref.showClock.value,
+                  child: Stack(fit: StackFit.expand, children: [
+                    ColoredBox(color: local.colorScheme.secondaryContainer),
+                    if (mode == PlaybackBackdrop.blur)
+                      _CoverBackground(playbackService),
+                    if (mode == PlaybackBackdrop.flow ||
+                        mode == PlaybackBackdrop.aurora ||
+                        night ||
+                        mode == PlaybackBackdrop.pulse)
+                      ListenableBuilder(
+                          listenable: playbackService,
+                          builder: (_, __) => AlbumLight(
+                              mode: mode,
+                              art: playbackService.nowPlaying?.cover,
+                              states: playbackService.playerStateStream,
+                              initialState: playbackService.playerState)),
+                    _player(mode),
+                  ])));
+        });
+  }
+
+  Widget _player(PlaybackBackdrop mode) {
     final spectrum = AppPreference.instance.nowPlayingPagePref.spectrum;
     final visual = AppPreference.instance.nowPlayingPagePref.visual;
 
     return Scaffold(
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(56.0),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8.0),
-          child: Row(
-            children: [
-              const NavBackBtn(),
-              const Expanded(child: DragToMoveArea(child: SizedBox.expand())),
-              CoverMotionMenu(
-                mode: AppPreference.instance.nowPlayingPagePref.coverMotion,
-                onChanged: (mode) {
-                  AppPreference.instance.nowPlayingPagePref.coverMotion.value =
-                      mode;
-                  unawaited(AppPreference.instance.save());
-                },
+          preferredSize: const Size.fromHeight(56.0),
+          child: PlayerChrome(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8.0),
+              child: Row(
+                children: [
+                  const NavBackBtn(),
+                  const Expanded(
+                      child: DragToMoveArea(child: SizedBox.expand())),
+                  SceneMenu(pref: pref, save: _save),
+                  CoverMotionMenu(
+                    needle: pref.showNeedle,
+                    onNeedle: (v) {
+                      pref.showNeedle.value = v;
+                      _save();
+                    },
+                    mode: AppPreference.instance.nowPlayingPagePref.coverMotion,
+                    onChanged: (mode) {
+                      AppPreference
+                          .instance.nowPlayingPagePref.coverMotion.value = mode;
+                      unawaited(AppPreference.instance.save());
+                    },
+                  ),
+                  SpectrumMenu(
+                    visual: visual,
+                    onVisual: (v) {
+                      visual.value = v;
+                      unawaited(AppPreference.instance.save());
+                    },
+                    options: spectrum,
+                    exclusive: playbackService.wasapiExclusive,
+                    onChanged: (value) {
+                      if (spectrum.value == value) return;
+                      spectrum.value = value;
+                      unawaited(AppPreference.instance.save());
+                    },
+                  ),
+                  WindowControlls(onFullscreenChanged: (v) => _full.value = v),
+                ],
               ),
-              SpectrumMenu(
-                visual: visual,
-                onVisual: (v) {
-                  visual.value = v;
-                  unawaited(AppPreference.instance.save());
-                },
-                options: spectrum,
-                exclusive: playbackService.wasapiExclusive,
-                onChanged: (value) {
-                  if (spectrum.value == value) return;
-                  spectrum.value = value;
-                  unawaited(AppPreference.instance.save());
-                },
-              ),
-              const WindowControlls(),
-            ],
-          ),
-        ),
-      ),
-      backgroundColor: scheme.secondaryContainer,
+            ),
+          )),
+      backgroundColor: Colors.transparent,
       body: LayoutBuilder(builder: (context, _) {
         _spectrumCover.scheduleMeasure();
         return Stack(
@@ -119,7 +209,11 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
               positions: playbackService.positionStream,
               playerStates: playbackService.playerStateStream,
               readSpectrum: playbackService.readSharedSpectrum,
-              fallback: _CoverBackground(playbackService),
+              pulse: mode == PlaybackBackdrop.pulse &&
+                  !MediaQuery.disableAnimationsOf(context),
+              fallback: mode == PlaybackBackdrop.automatic
+                  ? _CoverBackground(playbackService)
+                  : const SizedBox.shrink(),
             ),
             ChangeNotifierProvider.value(
               value: playbackService,
@@ -227,6 +321,8 @@ class _NowPlayingMoreAction extends StatelessWidget {
     final album = library.albumForAudio(nowPlaying);
 
     return MenuAnchor(
+      onOpen: ImmersiveStage.menuEvent(context, true),
+      onClose: ImmersiveStage.menuEvent(context, false),
       menuChildren: [
         SubmenuButton(
           menuChildren: List.generate(
@@ -337,6 +433,8 @@ class _NowPlayingVolDspSliderState extends State<_NowPlayingVolDspSlider> {
     final scheme = Theme.of(context).colorScheme;
 
     return MenuAnchor(
+      onOpen: ImmersiveStage.menuEvent(context, true),
+      onClose: ImmersiveStage.menuEvent(context, false),
       style: MenuStyle(
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
@@ -650,11 +748,15 @@ class _NowPlayingInfo extends StatefulWidget {
 
 class __NowPlayingInfoState extends State<_NowPlayingInfo> {
   final playbackService = PlayService.instance.playbackService;
-  Future<ImageProvider<Object>?>? nowPlayingCover;
+  Future<(String, ImageProvider?)>? nowPlayingCover;
+  Future<(String, ImageProvider?)>? _coverFor(Audio? audio) {
+    if (audio == null) return null;
+    return audio.largeCover.then((image) => (audio.path, image));
+  }
 
   void updateCover() {
     setState(() {
-      nowPlayingCover = playbackService.nowPlaying?.largeCover;
+      nowPlayingCover = _coverFor(playbackService.nowPlaying);
     });
   }
 
@@ -662,7 +764,7 @@ class __NowPlayingInfoState extends State<_NowPlayingInfo> {
   void initState() {
     super.initState();
     playbackService.addListener(updateCover);
-    nowPlayingCover = playbackService.nowPlaying?.largeCover;
+    nowPlayingCover = _coverFor(playbackService.nowPlaying);
   }
 
   @override
@@ -688,60 +790,64 @@ class __NowPlayingInfoState extends State<_NowPlayingInfo> {
 
     return Column(
       children: [
-        SizedBox(
-            width: 400,
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(
-                nowPlaying == null ? "Coriander Music" : nowPlaying.title,
-                maxLines: 1,
-                style: TextStyle(
-                  color: scheme.onSecondaryContainer,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 20,
-                ),
-              ),
-              Text(
-                nowPlaying == null
-                    ? "Enjoy Music"
-                    : "${nowPlaying.displayArtist} - ${nowPlaying.album}",
-                maxLines: 1,
-                style: TextStyle(color: scheme.onSecondaryContainer),
-              ),
-            ])),
+        PlayerChrome(
+            child: SizedBox(
+                width: 400,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        nowPlaying == null
+                            ? "Coriander Music"
+                            : nowPlaying.title,
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: scheme.onSecondaryContainer,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 20,
+                        ),
+                      ),
+                      Text(
+                        nowPlaying == null
+                            ? "Enjoy Music"
+                            : "${nowPlaying.displayArtist} - ${nowPlaying.album}",
+                        maxLines: 1,
+                        style: TextStyle(color: scheme.onSecondaryContainer),
+                      ),
+                    ]))),
         const SizedBox(height: 16),
         Expanded(
           child: Center(
             child: RepaintBoundary(
-              child: nowPlayingCover == null
-                  ? placeholder
-                  : FutureBuilder(
-                      future: nowPlayingCover,
-                      builder: (context, snapshot) =>
-                          switch (snapshot.connectionState) {
-                        ConnectionState.done => snapshot.data == null
-                            ? placeholder
-                            : MovingCover(
-                                geometry: widget.cover,
-                                preference:
-                                    AppPreference.instance.nowPlayingPagePref,
-                                exclusive: playbackService.wasapiExclusive,
-                                states: playbackService.playerStateStream,
-                                initialState: playbackService.playerState,
-                                child: ValueListenableBuilder(
-                                  valueListenable: AppPreference
-                                      .instance.nowPlayingPagePref.coverMotion,
-                                  builder: (context, mode, _) => Image(
-                                    image: snapshot.data!,
-                                    fit: mode == CoverMotion.still
-                                        ? BoxFit.contain
-                                        : BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => placeholder,
-                                  ),
-                                )),
-                        _ => loadingWidget,
-                      },
-                    ),
+              child: FutureBuilder<(String, ImageProvider?)>(
+                  future: nowPlayingCover,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData) {
+                      return loadingWidget;
+                    }
+                    final image = snapshot.data?.$2;
+                    if (nowPlaying == null || image == null) return placeholder;
+                    return MovingCover(
+                        geometry: widget.cover,
+                        preference: AppPreference.instance.nowPlayingPagePref,
+                        exclusive: playbackService.wasapiExclusive,
+                        states: playbackService.playerStateStream,
+                        initialState: playbackService.playerState,
+                        track: snapshot.data!.$1,
+                        positions: playbackService.positionStream,
+                        length: playbackService.length,
+                        position: playbackService.position,
+                        child: ValueListenableBuilder(
+                            valueListenable: AppPreference
+                                .instance.nowPlayingPagePref.coverMotion,
+                            builder: (context, mode, _) => Image(
+                                image: image,
+                                fit: mode == CoverMotion.still
+                                    ? BoxFit.contain
+                                    : BoxFit.cover,
+                                errorBuilder: (_, __, ___) => placeholder)));
+                  }),
             ),
           ),
         )

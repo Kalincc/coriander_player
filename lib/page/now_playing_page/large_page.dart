@@ -20,7 +20,9 @@ class _NowPlayingPage_Large extends StatelessWidget {
                     valueListenable: NOW_PLAYING_VIEW_MODE,
                     builder: (context, value, _) => AnimatedSwitcher(
                       duration: const Duration(milliseconds: 150),
-                      child: switch (value) {
+                      child: switch (ImmersiveStage.hidden(context)
+                          ? NowPlayingViewMode.withLyric
+                          : value) {
                         NowPlayingViewMode.onlyMain =>
                           const VerticalLyricView(),
                         NowPlayingViewMode.withLyric =>
@@ -35,8 +37,9 @@ class _NowPlayingPage_Large extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16.0),
-          const _NowPlayingSlider(),
-          Padding(
+          const PlayerChrome(child: _NowPlayingSlider()),
+          PlayerChrome(
+              child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 24),
             child: Stack(
               alignment: Alignment.center,
@@ -80,7 +83,7 @@ class _NowPlayingPage_Large extends StatelessWidget {
                 )
               ],
             ),
-          ),
+          )),
         ],
       ),
     );
