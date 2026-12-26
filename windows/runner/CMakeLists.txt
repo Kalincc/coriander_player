@@ -42,7 +42,8 @@ add_dependencies(${BINARY_NAME} flutter_assemble)
 # A separate, optional CPU worker. WinML is provided by Windows, and its
 # dependencies are never linked into the playback process.
 add_executable(coriander_fm fm_analyzer.cpp)
-target_compile_features(coriander_fm PRIVATE cxx_std_17)
+# C++/WinRT needs standard coroutines on current MSVC (STL1011).
+target_compile_features(coriander_fm PRIVATE cxx_std_20)
 target_compile_options(coriander_fm PRIVATE /EHsc)
 target_compile_definitions(coriander_fm PRIVATE NOMINMAX)
 target_link_libraries(coriander_fm PRIVATE windowsapp.lib)
