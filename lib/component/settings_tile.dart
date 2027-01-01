@@ -18,7 +18,7 @@ class SettingsTile extends StatelessWidget {
       children: [
         Text(
           description,
-          style: TextStyle(color: scheme.onSurface, fontSize: 18.0),
+          style: TextStyle(color: scheme.onSurface, fontSize: 16.0),
         ),
         action,
       ],

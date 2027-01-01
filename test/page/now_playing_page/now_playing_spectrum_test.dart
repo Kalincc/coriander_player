@@ -272,6 +272,58 @@ void main() {
     expect(halo, findsNothing);
   });
 
+  for (final mode in [CoverMotion.breathe, CoverMotion.zoom]) {
+    testWidgets('$mode stays centred at fractional DPI across the cycle',
+        (tester) async {
+      tester.view.devicePixelRatio = 1.25;
+      tester.view.physicalSize = const Size(1033, 731);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final pref = NowPlayingPagePreference(
+          NowPlayingViewMode.onlyMain, LyricTextAlign.left, 22, 18,
+          coverMotion: mode,
+          spectrum: (style: SpectrumStyle.circle, particles: false));
+      final fixture = _SpectrumFixture();
+      addTearDown(pref.dispose);
+      addTearDown(fixture.dispose);
+      const art = Key('fixed-centre');
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: Stack(
+        key: fixture.cover.canvasKey,
+        fit: StackFit.expand,
+        children: [
+          MovingCover(
+              geometry: fixture.cover,
+              preference: pref,
+              exclusive: fixture.exclusive,
+              states: fixture.states.stream,
+              initialState: PlayerState.playing,
+              child: const ColoredBox(key: art, color: Colors.blue)),
+        ],
+      ))));
+      final image = find.byKey(art);
+      final aperture =
+          find.ancestor(of: image, matching: find.byType(ClipOval));
+      final initial = tester.getRect(image);
+      final bounds = fixture.cover.value;
+      var last = initial.width;
+      for (var frame = 1; frame <= 120; frame++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        final rect = tester.getRect(image);
+        expect((rect.center - initial.center).distance, lessThan(1e-6));
+        expect((tester.getCenter(aperture) - initial.center).distance,
+            lessThan(1e-6));
+        expect(fixture.cover.value, bounds);
+        final grow = (mode == CoverMotion.zoom) == (frame <= 60);
+        expect(grow ? rect.width - last : last - rect.width,
+            greaterThanOrEqualTo(0));
+        last = rect.width;
+      }
+      expect(last, closeTo(initial.width, .001));
+    });
+  }
+
   testWidgets('only the enabled, visible shared page subscribes to playback',
       (tester) async {
     final fixture = _SpectrumFixture();

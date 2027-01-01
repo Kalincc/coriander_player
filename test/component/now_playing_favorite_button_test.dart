@@ -1,3 +1,4 @@
+import 'package:coriander_player/component/interaction_motion.dart';
 import 'package:coriander_player/component/now_playing_favorite_button.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/library/playlist.dart';
@@ -72,6 +73,13 @@ void main() {
 
     expect(toggleCount, 1);
     expect(favoriteIcon().fill, 1);
+    double scale() => tester
+        .widget<Transform>(find.descendant(
+            of: find.byType(FeedbackIcon), matching: find.byType(Transform)))
+        .transform
+        .entry(0, 0);
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(scale(), greaterThan(1.1));
     expect(
       tester.widget<Tooltip>(find.byType(Tooltip)).message,
       '从喜欢的歌曲中移除',
@@ -82,6 +90,9 @@ void main() {
 
     expect(toggleCount, 2);
     expect(favoriteIcon().fill, 0);
+    await tester.pumpAndSettle();
+    expect(scale(), 1);
+    expect(tester.binding.transientCallbackCount, 0);
   });
 }
 

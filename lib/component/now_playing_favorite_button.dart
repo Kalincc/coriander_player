@@ -1,3 +1,4 @@
+import 'package:coriander_player/component/interaction_motion.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/library/playlist.dart';
 import 'package:flutter/material.dart';
@@ -31,8 +32,11 @@ class NowPlayingFavoriteButton extends StatelessWidget {
               : () async {
                   await (onToggle ?? _toggleLiked)(currentAudio);
                 },
-          icon: Icon(Symbols.favorite, fill: liked ? 1 : 0),
-          color: scheme.onSecondaryContainer,
+          icon: FeedbackIcon(
+              track: currentAudio?.path,
+              selected: liked,
+              icon: Symbols.favorite),
+          color: liked ? scheme.primary : scheme.onSecondaryContainer,
         );
       },
     );

@@ -135,7 +135,7 @@ class _SettingsIssuePageState extends State<SettingsIssuePage> {
                 ),
               ),
             ),
-            const Padding(padding: EdgeInsets.only(bottom: 96.0))
+            const Padding(padding: EdgeInsets.only(bottom: 16.0))
           ],
         ),
       ),

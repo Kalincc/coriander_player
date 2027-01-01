@@ -31,7 +31,7 @@ class AudioDetailPage extends StatelessWidget {
     return Material(
       color: scheme.surface,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 96.0),
+        padding: const EdgeInsets.all(16.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

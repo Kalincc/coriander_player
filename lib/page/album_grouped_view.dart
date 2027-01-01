@@ -33,7 +33,7 @@ class AlbumGroupedView extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Match the existing grid delegate's column calculation and spacing.
-          final spacing = coverWall ? 12.0 : gridDelegate.crossAxisSpacing;
+          final spacing = coverWall ? 18.0 : gridDelegate.crossAxisSpacing;
           final columns = coverWall
               ? math.max(1, (constraints.maxWidth / 200).round())
               : contentView == ContentView.list
@@ -46,7 +46,7 @@ class AlbumGroupedView extends StatelessWidget {
                           .ceil());
           final rowHeight = coverWall
               ? (constraints.maxWidth - spacing * (columns - 1)) / columns +
-                  MediaQuery.textScalerOf(context).scale(52)
+                  MediaQuery.textScalerOf(context).scale(54)
               : gridDelegate.mainAxisExtent;
           final rows = <(AlbumArtistGroup?, int?)>[
             for (var start = 0; start < albums.length; start += columns)
@@ -67,10 +67,27 @@ class AlbumGroupedView extends StatelessWidget {
                 if (start == null) {
                   final section = group!;
                   return Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
-                    child: Text(
-                        '${section.artist.name} · ${section.albums.length} 张专辑',
-                        style: Theme.of(context).textTheme.titleMedium),
+                    padding: const EdgeInsets.fromLTRB(4, 18, 4, 12),
+                    child: Row(children: [
+                      ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth - 56),
+                          child: Text(
+                              '${section.artist.name} · ${section.albums.length} 张专辑',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w600))),
+                      const SizedBox(width: 16),
+                      Expanded(
+                          child: Divider(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .outlineVariant
+                                  .withAlpha(135))),
+                    ]),
                   );
                 }
                 final items = group?.albums ?? albums;
@@ -96,7 +113,7 @@ class AlbumGroupedView extends StatelessWidget {
                 );
               },
             ),
-            const SliverPadding(padding: EdgeInsets.only(bottom: 96)),
+            const SliverPadding(padding: EdgeInsets.only(bottom: 16)),
           ]);
         },
       ),

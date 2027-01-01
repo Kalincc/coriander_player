@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:coriander_player/app_preference.dart';
@@ -16,6 +17,22 @@ class CoverMotionMenu extends StatelessWidget {
       this.needle,
       this.onNeedle,
       required this.onChanged});
+  factory CoverMotionMenu.preferences() {
+    final pref = AppPreference.instance.nowPlayingPagePref;
+    return CoverMotionMenu(
+      needle: pref.showNeedle,
+      onNeedle: (value) {
+        pref.showNeedle.value = value;
+        unawaited(AppPreference.instance.save());
+      },
+      mode: pref.coverMotion,
+      onChanged: (mode) {
+        pref.coverMotion.value = mode;
+        unawaited(AppPreference.instance.save());
+      },
+    );
+  }
+
   final ValueListenable<bool>? needle;
   final ValueChanged<bool>? onNeedle;
   final ValueListenable<CoverMotion> mode;
@@ -105,35 +122,73 @@ class MovingCover extends StatelessWidget {
                 geometry: geometry,
                 round: round,
                 availableRadius: constraints.biggest.shortestSide / 2,
-                child: StreamBuilder<PlayerState>(
-                  stream: states,
-                  initialData: initialState,
-                  builder: (context, snapshot) {
-                    final animate = !MediaQuery.disableAnimationsOf(context) &&
-                        TickerMode.of(context) &&
-                        (ModalRoute.isCurrentOf(context) ?? true);
-                    if (mode == CoverMotion.vinyl) {
-                      return Vinyl(
-                          playing: snapshot.data == PlayerState.playing,
-                          animate: animate,
-                          needle: preference.showNeedle.value,
-                          track: track,
-                          positions: positions,
-                          length: length,
-                          position: position,
-                          child: child);
-                    }
-                    return _Motion(
-                      key: ValueKey(mode),
-                      mode: mode,
-                      playing: snapshot.data == PlayerState.playing && animate,
-                      child: RepaintBoundary(child: child),
-                    );
-                  },
+                child: PlaybackCoverMotion(
+                  mode: mode,
+                  needle: preference.showNeedle.value,
+                  states: states,
+                  initialState: initialState,
+                  track: track,
+                  positions: positions,
+                  length: length,
+                  position: position,
+                  child: child,
                 ),
               ),
             ));
           });
+        },
+      );
+}
+
+/// Playback-driven artwork, independent of the detail page's spectrum layout.
+class PlaybackCoverMotion extends StatelessWidget {
+  const PlaybackCoverMotion({
+    super.key,
+    required this.mode,
+    required this.needle,
+    required this.states,
+    required this.initialState,
+    required this.track,
+    required this.positions,
+    required this.length,
+    required this.position,
+    required this.child,
+  });
+
+  final CoverMotion mode;
+  final bool needle;
+  final Stream<PlayerState> states;
+  final PlayerState initialState;
+  final Object? track;
+  final Stream<double>? positions;
+  final double length, position;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<PlayerState>(
+        stream: states,
+        initialData: initialState,
+        builder: (context, snapshot) {
+          final animate = !MediaQuery.disableAnimationsOf(context) &&
+              TickerMode.of(context) &&
+              (ModalRoute.isCurrentOf(context) ?? true);
+          if (mode == CoverMotion.vinyl) {
+            return Vinyl(
+                playing: snapshot.data == PlayerState.playing,
+                animate: animate,
+                needle: needle,
+                track: track,
+                positions: positions,
+                length: length,
+                position: position,
+                child: child);
+          }
+          return _Motion(
+            key: ValueKey(mode),
+            mode: mode,
+            playing: snapshot.data == PlayerState.playing && animate,
+            child: child,
+          );
         },
       );
 }
@@ -200,59 +255,67 @@ class _MotionState extends State<_Motion>
   Widget build(BuildContext context) {
     if (widget.mode == CoverMotion.still) {
       return ClipRRect(
-          borderRadius: BorderRadius.circular(8), child: widget.child);
+          borderRadius: BorderRadius.circular(8),
+          child: RepaintBoundary(child: widget.child));
     }
     if (widget.mode == CoverMotion.record) {
       return _DiscFrame(
-          child: RotationTransition(turns: _controller, child: widget.child));
+          child: RotationTransition(
+              turns: _controller, child: RepaintBoundary(child: widget.child)));
     }
     final zoom = widget.mode == CoverMotion.zoom;
     final scaled = AnimatedBuilder(
       animation: _controller,
-      child: zoom ? widget.child : _DiscFrame(child: widget.child),
+      child: zoom
+          ? widget.child
+          : _DiscFrame(isolateHalo: false, child: widget.child),
       builder: (_, child) {
         final wave = (1 - math.cos(_controller.value * 2 * math.pi)) / 2;
         return Transform.scale(
-            scale: 1 + (zoom ? .2 : -.2) * wave, child: child);
+            alignment: Alignment.center,
+            scale: 1 + (zoom ? .2 : -.2) * wave,
+            child: child);
       },
     );
-    return zoom ? _DiscFrame(child: scaled) : scaled;
+    // Keep the composited layer stationary. Fractional scaling inside one
+    // picture avoids independent pixel snapping of the artwork and its rim.
+    return RepaintBoundary(child: zoom ? _DiscFrame(child: scaled) : scaled);
   }
 }
 
 /// Keep the halo outside the clip. The breathing transform scales both layers,
 /// while zoom and rotation move only the artwork inside the fixed aperture.
 class _DiscFrame extends StatelessWidget {
-  const _DiscFrame({required this.child});
+  const _DiscFrame({required this.child, this.isolateHalo = true});
   final Widget child;
+  final bool isolateHalo;
 
   @override
   Widget build(BuildContext context) {
     final tint = Theme.of(context).colorScheme.primary;
+    final halo = Transform.scale(
+      scale: 1.10,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            // The artwork edge sits at 1 / 1.10 of the halo radius.
+            stops: const [0.90, 0.92, 0.955, 1],
+            colors: [
+              Colors.white.withAlpha(170),
+              Color.lerp(Colors.white, tint, .32)!.withAlpha(110),
+              tint.withAlpha(38),
+              tint.withAlpha(0),
+            ],
+          ),
+        ),
+      ),
+    );
     return Stack(
       fit: StackFit.expand,
       clipBehavior: Clip.none,
       children: [
-        RepaintBoundary(
-          child: Transform.scale(
-            scale: 1.10,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  // The artwork edge sits at 1 / 1.10 of the halo radius.
-                  stops: const [0.90, 0.92, 0.955, 1],
-                  colors: [
-                    Colors.white.withAlpha(170),
-                    Color.lerp(Colors.white, tint, .32)!.withAlpha(110),
-                    tint.withAlpha(38),
-                    tint.withAlpha(0),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+        if (isolateHalo) RepaintBoundary(child: halo) else halo,
         ClipOval(child: child),
       ],
     );

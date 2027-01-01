@@ -326,6 +326,7 @@ class AppPreference {
   var albumsPagePref =
       PagePreference(0, SortOrder.ascending, ContentView.table);
   bool albumCoverWall = false;
+  bool fmListView = false;
 
   var albumDetailPagePref =
       PagePreference(2, SortOrder.ascending, ContentView.list);
@@ -380,6 +381,7 @@ class AppPreference {
         "artistDetailPagePref": artistDetailPagePref.toMap(),
         "albumsPagePref": albumsPagePref.toMap(),
         "albumCoverWall": albumCoverWall,
+        "fmListView": fmListView,
         "albumDetailPagePref": albumDetailPagePref.toMap(),
         "foldersPagePref": foldersPagePref.toMap(),
         "folderDetailPagePref": folderDetailPagePref.toMap(),
@@ -418,6 +420,7 @@ class AppPreference {
       instance.albumsPagePref =
           PagePreference.fromMap(prefMap["albumsPagePref"]);
       instance.albumCoverWall = prefMap["albumCoverWall"] == true;
+      instance.fmListView = prefMap["fmListView"] == true;
       instance.albumDetailPagePref = PagePreference.fromMap(
         prefMap["albumDetailPagePref"],
       );

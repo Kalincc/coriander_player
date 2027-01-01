@@ -47,7 +47,7 @@ void main() {
         [for (var i = 0; i < 100; i++) identical(before[i], after[i])]
             .where((same) => !same),
         hasLength(2));
-    expect(after[0].opacity, .18);
+    expect(after[0].opacity, .34);
     expect(after[2].opacity, 1);
     expect(after[2].key, currentKey);
     await tester.tap(find.text('line 1'));

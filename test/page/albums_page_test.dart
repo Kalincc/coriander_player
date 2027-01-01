@@ -1,8 +1,11 @@
 import 'dart:typed_data';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:coriander_player/app_paths.dart' as app_paths;
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/component/artwork_thumbnail.dart';
+import 'package:coriander_player/component/album_tile.dart';
+import 'package:coriander_player/play_service/playback_service.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/page/albums_page.dart';
 import 'package:coriander_player/page/uni_page.dart';
@@ -76,6 +79,46 @@ void main() {
       ..addAll(originalAlbums);
     AppPreference.instance.albumsPagePref = originalPreference;
     AppPreference.instance.albumCoverWall = originalCoverWall;
+  });
+
+  testWidgets('hover offers play without navigating or reordering the album',
+      (tester) async {
+    final player = _AlbumPlayer();
+    final album = AudioLibrary.instance.albumCollection['Zulu']!;
+    album.works.first.disc = 2;
+    album.works.last.disc = 1;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    final play = find.byTooltip('播放专辑 · Zulu');
+    for (final wall in [true, false]) {
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: Center(
+                  child: SizedBox(
+                      width: 200,
+                      height: 260,
+                      child: AlbumTile(
+                          album: album, coverWall: wall, playback: player))))));
+      await tester.pumpAndSettle();
+      final cover = wall
+          ? find.byType(ArtworkThumbnail)
+          : find.byType(FutureBuilder<ImageProvider?>);
+      expect(play, findsNothing);
+      await mouse.moveTo(tester.getCenter(cover));
+      await tester.pumpAndSettle();
+      expect(player.played, isEmpty);
+      await mouse.moveTo(tester.getCenter(play));
+      await tester.pumpAndSettle();
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      expect(player.played.map((e) => e.title), ['Z2', 'Z1']);
+      expect(album.works.map((e) => e.title), ['Z1', 'Z2']);
+      player.played = [];
+      await mouse.moveTo(Offset.zero);
+      await tester.pumpAndSettle();
+      expect(play, findsNothing);
+    }
   });
 
   testWidgets('defaults to artist groups and sorts only inside each group',
@@ -171,6 +214,19 @@ void main() {
     expect(find.byType(ArtworkThumbnail), findsNothing);
     expect(tester.takeException(), isNull);
   });
+}
+
+class _AlbumPlayer implements PlaybackService {
+  List<Audio> played = [];
+  @override
+  void play(int audioIndex, List<Audio> playlist) {
+    expect(audioIndex, 0);
+    played = playlist;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
 }
 
 class _TestRustLibApi implements RustLibApi {

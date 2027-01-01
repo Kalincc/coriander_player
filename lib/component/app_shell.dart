@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:coriander_player/app_paths.dart' as app_paths;
 import 'package:coriander_player/app_preference.dart';
-import 'package:coriander_player/component/mini_now_playing.dart';
-import 'package:coriander_player/component/responsive_builder.dart';
+import 'package:coriander_player/component/home_playback_bar.dart';
 import 'package:coriander_player/component/side_nav.dart';
 import 'package:coriander_player/component/title_bar.dart';
 import 'package:coriander_player/page/search_page/search_page.dart';
@@ -15,62 +12,21 @@ class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
     required this.navigation,
-    this.nowPlaying = const MiniNowPlaying(),
+    this.nowPlaying,
   });
 
   final StatefulNavigationShell navigation;
-  final Widget nowPlaying;
+  final Widget? nowPlaying;
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell>
-    with SingleTickerProviderStateMixin {
+class _AppShellState extends State<AppShell> {
   final _query = TextEditingController();
   final _focus = FocusNode();
-  final _pinned = AppPreference.instance.navigationPinned;
-  late final AnimationController _slide;
-  late final _width = _slide.drive(CurveTween(curve: Curves.easeOutCubic));
-  Timer? _delay;
-  bool _revealed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _revealed = _pinned.value;
-    _slide = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 240),
-      value: _revealed ? 1 : 0,
-    );
-    _pinned.addListener(_pinChanged);
-  }
-
-  void _pinChanged() => _reveal(_pinned.value);
-
-  void _reveal(bool show) {
-    _delay?.cancel();
-    setState(() => _revealed = show);
-    if (show) {
-      _slide.forward();
-    } else {
-      _slide.reverse();
-    }
-  }
-
-  void _hover(bool inside) {
-    _delay?.cancel();
-    if (_pinned.value || inside == _revealed) return;
-    _delay =
-        Timer(Duration(milliseconds: inside ? 90 : 320), () => _reveal(inside));
-  }
-
   @override
   void dispose() {
-    _pinned.removeListener(_pinChanged);
-    _delay?.cancel();
-    _slide.dispose();
     _focus.dispose();
     _query.dispose();
     super.dispose();
@@ -127,89 +83,48 @@ class _AppShellState extends State<AppShell>
         child: ShellSearch(
           controller: _query,
           submit: _submit,
-          child: ResponsiveBuilder(builder: (context, screenType) {
-            final small = screenType == ScreenType.small;
-            final nav = SideNav(
-                selected: widget.navigation.currentIndex, onSelected: _select);
-            return Scaffold(
-              backgroundColor: scheme.surfaceContainer,
-              appBar: PreferredSize(
-                preferredSize: const Size.fromHeight(48),
-                child: TitleBar(
-                  onToggleNavigation:
-                      _pinned.value ? null : () => _reveal(!_revealed),
+          child: Builder(builder: (context) {
+            // Never shrink a page below the desktop window's minimum width.
+            final small =
+                MediaQuery.sizeOf(context).width < 507 + SideNav.fullWidth;
+            final index = widget.navigation.currentIndex;
+            final nav =
+                SideNav(selected: index, onSelected: _select, drawer: small);
+            final content = Column(children: [
+              TitleBar(
                   search: LocalSearchField(
-                    controller: _query,
-                    focusNode: _focus,
-                    onTap: _openSearch,
-                    onSubmitted: _submit,
+                controller: _query,
+                focusNode: _focus,
+                onTap: _openSearch,
+                onSubmitted: _submit,
+              )),
+              Expanded(child: widget.navigation),
+            ]);
+            return Scaffold(
+              backgroundColor: scheme.surface,
+              drawer:
+                  small ? Drawer(width: SideNav.fullWidth, child: nav) : null,
+              bottomNavigationBar: widget.nowPlaying ?? const HomePlaybackBar(),
+              body: Stack(fit: StackFit.expand, children: [
+                ValueListenableBuilder(
+                  valueListenable: AppPreference.instance.navigationPinned,
+                  child: content,
+                  builder: (_, pinned, child) => Padding(
+                    padding: EdgeInsets.only(
+                        left: small
+                            ? 0
+                            : pinned
+                                ? SideNav.fullWidth
+                                : SideNav.railWidth),
+                    child: child,
                   ),
                 ),
-              ),
-              drawer: small
-                  ? Drawer(width: SideNav.widthFor(screenType), child: nav)
-                  : null,
-              body: Stack(fit: StackFit.expand, children: [
-                Row(children: [
-                  if (!small)
-                    ClipRect(
-                      child: AnimatedBuilder(
-                        animation: _width,
-                        builder: (context, child) => Align(
-                          alignment: Alignment.centerRight,
-                          widthFactor: _width.value,
-                          child: child,
-                        ),
-                        child: ExcludeFocus(excluding: !_revealed, child: nav),
-                      ),
-                    ),
-                  Expanded(
-                    child: Listener(
-                      onPointerDown: (_) {
-                        if (!small && !_pinned.value && _revealed) {
-                          _reveal(false);
-                        }
-                      },
-                      child: Stack(children: [
-                        ClipRRect(
-                          borderRadius: const BorderRadius.only(
-                              topLeft: Radius.circular(8)),
-                          child: widget.navigation,
-                        ),
-                        widget.nowPlaying,
-                      ]),
-                    ),
-                  ),
-                ]),
-                if (!small && !_pinned.value)
+                if (!small)
                   Positioned(
-                    top: 0,
-                    bottom: 0,
-                    left: 0,
-                    width: _revealed ? SideNav.widthFor(screenType) : 14,
-                    child: MouseRegion(
-                      opaque: false,
-                      hitTestBehavior: HitTestBehavior.translucent,
-                      onEnter: (_) => _hover(true),
-                      onExit: (_) => _hover(false),
-                      child: IgnorePointer(
-                        child: Center(
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 120),
-                            opacity: _revealed ? 0 : 1,
-                            child: Container(
-                              width: 4,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: scheme.outlineVariant,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: RepaintBoundary(child: nav)),
               ]),
             );
           }),

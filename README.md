@@ -1,25 +1,45 @@
 # Coriander Player：一款使用 Material You 配色的本地音乐播放器。
 
-## Windows 下载 · [v1.5.1-kalin.28](https://github.com/Kalincc/coriander_player/releases/tag/v1.5.1-kalin.28)
+## Windows 下载 · [v1.5.1-kalin.30](https://github.com/Kalincc/coriander_player/releases/tag/v1.5.1-kalin.30)
 
-[下载安装版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.28/Coriander.Player.1.5.1-kalin.28.Setup.exe) · [下载便携版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.28/Coriander.Player.1.5.1-kalin.28.Portable.zip) · [SHA-256 校验文件](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.28/SHA256SUMS.txt)
+[下载安装版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.30/Coriander.Player.1.5.1-kalin.30.Setup.exe) · [下载便携版](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.30/Coriander.Player.1.5.1-kalin.30.Portable.zip) · [SHA-256 校验文件](https://github.com/Kalincc/coriander_player/releases/download/v1.5.1-kalin.30/SHA256SUMS.txt)
 
 > 使用 `1.5.1-kalin.23` 安装版时，建议先保存更改，手动下载安装包，确认旧版进程完全退出后再覆盖安装。旧版退出卡住时，应用内更新也可能无法完成。
 
-### 本版更新
+### 界面与交互焕新 · kalin.30
 
-- **私人 FM 成为首页**。启动后先预览本地推荐，点「播放 FM」或某首歌才会切换队列。可以调节探索度、换一批，或用赞和踩反馈偏好。
-- **按听感找歌**。在「私人 FM → 听感」可选相似推荐或音乐漫游。首次使用需另行下载约 17.2 MiB 的模型，分析在本机进行。普通 FM 无需下载模型。
-- **导航与搜索**。鼠标移到左边缘展开导航栏，通过左下角齿轮进入「设置 → 外观」可固定导航栏。点击顶部搜索框或按 Ctrl+F 查看最近搜索，支持歌曲、艺术家、专辑和歌词。
-- **沉浸式播放**。新增专辑流光、极光、律动呼吸等背景和可开关唱针的黑胶唱片。按 F11 可全屏，静置 3 秒自动隐藏控件，移动鼠标即可唤回。
+- **私人 FM** 重新布局了主封面和接下来的推荐。播放时可在首页切换黑胶、旋转、呼吸和推拉效果。换一批时首屏推荐依次淡入，收藏和偏好反馈也有了即时提示。
+- **导航和播放条** 改用悬停浮层和统一的底部控件。展开导航不会挤动正文，切换页面时播放按钮保持在原位。进度条可悬停预览，音量可用滚轮调整。
+- **音乐库** 的歌曲列表在宽窗口分栏显示，当前歌曲高亮。艺术家可按圆形头像浏览，专辑支持分组和封面墙，歌单可在列表与卡片间切换。
+- **设置** 新增「快速定位」，可直接跳转到外观、音乐库、更新等分组。
+- **沉浸播放** 居中显示歌曲信息，重新排列半透明控制面板，提高了非当前歌词和暗夜模式控件的对比度。窄窗口也可直接切换封面、歌词和播放列表。
+
+安装版用户可在「设置 → 更新」中检查更新。`.28` 可以直接升级到 `.30`，无需重新扫描音乐库。
 
 **便携版升级**请完整解压到新文件夹。桌面歌词组件位置已调整，直接覆盖旧文件夹会留下旧版运行库。
 
 ## 导航与搜索
 
-主窗口默认收起左侧导航栏，内容和底部播放栏随窗口居中。将鼠标移到左边缘稍作停留即可展开，移开后自动收起。点击导航栏左下角的齿轮，在「设置 → 外观」中开启「固定左侧导航栏」可让它常驻。窄窗口使用左上角菜单按钮打开抽屉。
+主窗口默认显示一列可直接点击的导航图标。悬停在顶部标志或图标上时，导航栏会浮在正文上方，移开后自动收起。通过左下角齿轮进入「设置 → 外观」固定导航栏，正文会为它留出空间。窄窗口可通过左上角标志打开抽屉。
+
+常规页面共用底部播放条，可切歌、打开桌面歌词和播放队列。点击播放条中的封面或歌名进入播放详情。窄窗口将部分操作收在「更多播放控制」中。
+
+底部播放条和播放详情页都支持悬停预览进度时间，拖动松手后跳转。鼠标放在音量区域滚动，每次调整 2 个百分点。
+
+悬停在私人 FM 推荐封面或专辑封面上，点击右下角按钮即可播放。点击专辑列表或封面墙中封面的其他区域仍会进入专辑详情。
 
 每次启动并加载音乐库后，默认显示导航栏第一项「私人 FM」，不会自动开始播放。点击顶部搜索框或按 Ctrl + F 可打开搜索页，输入歌曲、艺术家、专辑或歌词后按回车。点击输入框右侧的清除按钮可回到最近搜索。
+
+## 浏览音乐库
+
+| 页面 | 常用操作 |
+| --- | --- |
+| 音乐 | 点击歌名播放，右键或点击行末的「…」打开歌曲操作。选择「多选」可批量加入歌单。 |
+| 艺术家 | 点击右上角视图按钮切换头像网格和列表，点击艺术家进入作品页。 |
+| 专辑 | 使用分类按钮按艺术家分组、筛选单个艺术家或取消分组。通过视图菜单切换列表、表格和封面墙。 |
+| 歌单 | 点击「新建歌单」创建歌单。卡片视图中的编辑和删除操作位于「…」菜单。 |
+
+窄窗口下，部分排序和视图操作收纳在右上角的「更多」菜单。
 
 ## 私人 FM
 
@@ -211,7 +231,7 @@ Windows 开发环境可运行 `powershell -NoProfile -ExecutionPolicy Bypass -Fi
 Windows 完整便携包请按 [Release 工作流](.github/workflows/release.yml) 配置 Flutter、Rust 和 Visual Studio C++ 构建环境，在仓库根目录执行以下命令。脚本会重建 `build\release-work` 和 `dist`，标签须与 `pubspec.yaml` 版本一致。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package_windows.ps1 -Tag v1.5.1-kalin.28
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package_windows.ps1 -Tag v1.5.1-kalin.30
 ```
 
 脚本会编译播放器和固定版本的 [desktop_lyric](https://github.com/Ferry-200/desktop_lyric.git)，自动应用通信和运行库补丁，裁剪图标字体并校验 BASS 插件。主程序、听感分析程序 `coriander_fm.exe` 和桌面歌词程序都在根目录，歌词资源保存在 `desktop_lyric\data`，歌词插件以 `lyric_` 开头。请保留整个目录结构。

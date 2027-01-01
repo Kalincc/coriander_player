@@ -139,6 +139,31 @@ class _VinylState extends State<Vinyl>
   }
 }
 
+/// Static sleeve insert. Shares the playback disc's paints without its ticker.
+class RecordInsert extends StatelessWidget {
+  const RecordInsert({super.key});
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: CustomPaint(
+          painter: const _Grooves(),
+          foregroundPainter: const _Reflection(),
+          child: Center(
+            child: FractionallySizedBox(
+              widthFactor: .45,
+              heightFactor: .45,
+              child: DecoratedBox(
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Theme.of(context).colorScheme.primary,
+                      border: Border.all(
+                          color: const Color(0xff202022), width: 2))),
+            ),
+          ),
+        ),
+      );
+}
+
 class _Grooves extends CustomPainter {
   const _Grooves();
   @override

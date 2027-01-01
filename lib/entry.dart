@@ -1,5 +1,7 @@
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/component/app_shell.dart';
+import 'package:coriander_player/component/interaction_motion.dart';
+import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/page/album_detail_page.dart';
 import 'package:coriander_player/page/albums_page.dart';
 import 'package:coriander_player/page/artist_detail_page.dart';
@@ -66,6 +68,7 @@ class Entry extends StatelessWidget {
   ThemeData fromSchemeAndFontFamily({
     required ColorScheme colorScheme,
     String? fontFamily,
+    bool reduceMotion = false,
   }) {
     final bool isDark = colorScheme.brightness == Brightness.dark;
 
@@ -75,6 +78,9 @@ class Entry extends StatelessWidget {
     final Color onPrimarySurfaceColor =
         isDark ? colorScheme.onSurface : colorScheme.onPrimary;
 
+    final buttons = ButtonStyle(
+        animationDuration:
+            reduceMotion ? Duration.zero : InteractionMotion.button);
     return ThemeData(
       fontFamily: fontFamily,
       colorScheme: colorScheme,
@@ -87,6 +93,24 @@ class Entry extends StatelessWidget {
       indicatorColor: onPrimarySurfaceColor,
       applyElevationOverlayColor: isDark,
       useMaterial3: true,
+      iconButtonTheme: IconButtonThemeData(style: buttons),
+      textButtonTheme: TextButtonThemeData(style: buttons),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: buttons),
+      filledButtonTheme: FilledButtonThemeData(style: buttons),
+      menuButtonTheme: MenuButtonThemeData(
+          style: buttons.copyWith(
+        foregroundBuilder: InteractionMotion.menuItem,
+        overlayColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) return null;
+          if (states.contains(WidgetState.pressed) ||
+              states.contains(WidgetState.focused)) {
+            return colorScheme.primary.withAlpha(38);
+          }
+          return states.contains(WidgetState.hovered)
+              ? colorScheme.primary.withAlpha(22)
+              : null;
+        }),
+      )),
       dialogTheme: DialogThemeData(backgroundColor: colorScheme.surface),
     );
   }
@@ -98,14 +122,17 @@ class Entry extends StatelessWidget {
       value: ThemeProvider.instance,
       builder: (context, _) {
         final theme = Provider.of<ThemeProvider>(context);
+        final reduceMotion = MediaQuery.disableAnimationsOf(context);
         return MaterialApp.router(
           scaffoldMessengerKey: SCAFFOLD_MESSAGER,
           debugShowCheckedModeBanner: false,
           theme: fromSchemeAndFontFamily(
+            reduceMotion: reduceMotion,
             fontFamily: theme.fontFamily,
             colorScheme: theme.lightScheme,
           ),
           darkTheme: fromSchemeAndFontFamily(
+            reduceMotion: reduceMotion,
             fontFamily: theme.fontFamily,
             colorScheme: theme.darkScheme,
           ),
@@ -141,11 +168,12 @@ class Entry extends StatelessWidget {
             GoRoute(
               path: app_paths.AUDIOS_PAGE,
               pageBuilder: (context, state) {
-                if (state.extra != null) {
-                  return SlideTransitionPage(
-                      child: AudiosPage(locateTo: state.extra as Audio));
-                }
-                return const SlideTransitionPage(child: AudiosPage());
+                return SlideTransitionPage(
+                  child: ChangeNotifierProvider.value(
+                    value: PlayService.instance.playbackService,
+                    child: AudiosPage(locateTo: state.extra as Audio?),
+                  ),
+                );
               },
               routes: [
                 GoRoute(

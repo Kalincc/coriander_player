@@ -18,6 +18,15 @@ class ArtistsPage extends StatelessWidget {
       title: "艺术家",
       subtitle: "${contentList.length} 位艺术家",
       contentList: contentList,
+      emptyState: const Center(child: Text('音乐库中还没有艺术家')),
+      tableGrid: SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 210,
+        mainAxisExtent: 144 + MediaQuery.textScalerOf(context).scale(50),
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 10,
+      ),
+      tableBuilder: (_, item, __, ___) =>
+          ArtistTile(artist: item, portrait: true),
       contentBuilder: (_, item, __, multiSelectController) =>
           ArtistTile(artist: item),
       enableShufflePlay: false,

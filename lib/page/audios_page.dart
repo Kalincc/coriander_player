@@ -21,7 +21,10 @@ class AudiosPage extends StatelessWidget {
       title: "音乐",
       subtitle: "${contentList.length} 首乐曲",
       contentList: contentList,
+      listHeader: const TrackColumns(),
+      emptyState: const Center(child: Text('在设置的「音乐库」中添加音乐文件夹，即可在这里浏览歌曲。')),
       contentBuilder: (context, item, i, multiSelectController) => AudioTile(
+        libraryRow: true,
         audioIndex: i,
         playlist: contentList,
         focus: item == locateTo,

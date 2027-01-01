@@ -1,10 +1,12 @@
+import 'package:coriander_player/component/interaction_motion.dart';
 import 'package:flutter/material.dart';
 
 class LargeFilledIconButtonStyle extends ButtonStyle {
   const LargeFilledIconButtonStyle(
       {required this.primary, required this.scheme})
       : super(
-          animationDuration: kThemeChangeDuration,
+          animationDuration: InteractionMotion.button,
+          foregroundBuilder: InteractionMotion.press,
           enableFeedback: true,
           alignment: Alignment.center,
         );
@@ -20,7 +22,9 @@ class LargeFilledIconButtonStyle extends ButtonStyle {
         if (states.contains(WidgetState.disabled)) {
           return scheme.onSurface.withOpacity(0.12);
         }
-        return primary ? scheme.primary : scheme.secondary;
+        return primary
+            ? scheme.primary
+            : scheme.onSecondaryContainer.withAlpha(18);
       });
 
   @override
@@ -29,13 +33,13 @@ class LargeFilledIconButtonStyle extends ButtonStyle {
         if (states.contains(WidgetState.disabled)) {
           return scheme.onSurface.withOpacity(0.38);
         }
-        return primary ? scheme.onPrimary : scheme.onSecondary;
+        return primary ? scheme.onPrimary : scheme.onSecondaryContainer;
       });
 
   @override
   WidgetStateProperty<Color?>? get overlayColor =>
       WidgetStateProperty.resolveWith((Set<WidgetState> states) {
-        final color = primary ? scheme.onPrimary : scheme.onSecondary;
+        final color = primary ? scheme.onPrimary : scheme.onSecondaryContainer;
         if (states.contains(WidgetState.pressed)) {
           return color.withOpacity(0.1);
         }
@@ -66,7 +70,7 @@ class LargeFilledIconButtonStyle extends ButtonStyle {
 
   @override
   WidgetStateProperty<Size>? get minimumSize =>
-      const WidgetStatePropertyAll<Size>(Size(64.0, 64.0));
+      WidgetStatePropertyAll<Size>(Size.square(primary ? 58 : 46));
 
   // No default fixedSize
 

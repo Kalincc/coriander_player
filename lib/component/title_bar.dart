@@ -1,81 +1,55 @@
 import 'package:coriander_player/app_settings.dart';
-import 'package:coriander_player/component/responsive_builder.dart';
+import 'package:coriander_player/component/side_nav.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:window_manager/window_manager.dart';
 
 class TitleBar extends StatelessWidget {
-  const TitleBar({super.key, required this.search, this.onToggleNavigation});
-
+  const TitleBar({super.key, required this.search});
   final Widget search;
-  final VoidCallback? onToggleNavigation;
 
   @override
   Widget build(BuildContext context) {
-    return ResponsiveBuilder(builder: (context, type) {
-      final small = type == ScreenType.small;
-      final large = type == ScreenType.large;
-      final centered = MediaQuery.sizeOf(context).width >= 760;
-      return SizedBox(
-        height: 48,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            const Positioned.fill(
-                child: DragToMoveArea(child: SizedBox.expand())),
-            Padding(
+    final scaffold = Scaffold.of(context);
+    return SizedBox(
+      height: 56,
+      child: LayoutBuilder(builder: (context, box) {
+        final centered = box.maxWidth >= 760;
+        return Stack(alignment: Alignment.center, children: [
+          const Positioned.fill(
+              child: DragToMoveArea(child: SizedBox.expand())),
+          Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  if (small || onToggleNavigation != null)
-                    IconButton(
-                      tooltip: '打开导航栏',
-                      onPressed: small
-                          ? Scaffold.of(context).openDrawer
-                          : onToggleNavigation,
-                      icon: const Icon(Symbols.side_navigation),
-                    ),
-                  const NavBackBtn(),
-                  if (large)
-                    DragToMoveArea(
+              child: Row(children: [
+                if (scaffold.hasDrawer)
+                  MouseRegion(
+                    onEnter: (_) => scaffold.openDrawer(),
+                    child: IconButton(
+                        tooltip: '打开导航栏',
+                        onPressed: scaffold.openDrawer,
+                        icon: const CorianderMark()),
+                  ),
+                const NavBackBtn(),
+                if (centered)
+                  const Spacer()
+                else
+                  Expanded(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          children: [
-                            Image.asset('app_icon.ico', width: 24, height: 24),
-                            const SizedBox(width: 8),
-                            const Text('Coriander Player',
-                                style: TextStyle(fontSize: 16)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (centered)
-                    const Spacer()
-                  else
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 12, right: 32),
-                        child: search,
-                      ),
-                    ),
-                  const WindowControlls(),
-                ],
-              ),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: search)),
+                const WindowControlls(),
+              ])),
+          if (centered)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 232),
+              child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 430),
+                  child: search),
             ),
-            if (centered)
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: large ? 300 : 232),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: search,
-                ),
-              ),
-          ],
-        ),
-      );
-    });
+        ]);
+      }),
+    );
   }
 }
 

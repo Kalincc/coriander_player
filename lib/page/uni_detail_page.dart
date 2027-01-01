@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:coriander_player/app_preference.dart';
+import 'package:coriander_player/component/hover_play_cover.dart';
 import 'package:coriander_player/page/uni_page.dart';
 import 'package:coriander_player/page/uni_page_components.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ class UniDetailPage<P, S, T> extends StatefulWidget {
     required this.pref,
     required this.primaryContent,
     required this.primaryPic,
+    this.onPlayCover,
     required this.backgroundPic,
     required this.picShape,
     required this.title,
@@ -45,6 +47,7 @@ class UniDetailPage<P, S, T> extends StatefulWidget {
 
   /// 用来展示内容图片，较高清
   final Future<ImageProvider?> primaryPic;
+  final VoidCallback? onPlayCover;
 
   /// 当作毛玻璃的背景，较模糊
   final Future<ImageProvider?> backgroundPic;
@@ -169,6 +172,7 @@ class _UniDetailPageState<P, S, T> extends State<UniDetailPage<P, S, T>> {
             // head
             _UniDetailPageHeader(
               pic: widget.primaryPic,
+              onPlayCover: widget.onPlayCover,
               backgroundPic: widget.backgroundPic,
               picShape: widget.picShape,
               title: widget.title,
@@ -234,7 +238,7 @@ class _UniDetailPageState<P, S, T> extends State<UniDetailPage<P, S, T>> {
                         null,
                       ),
                     ),
-                    const SliverPadding(padding: EdgeInsets.only(bottom: 96.0)),
+                    const SliverPadding(padding: EdgeInsets.only(bottom: 16.0)),
                   ],
                 ),
               ),
@@ -251,6 +255,7 @@ enum PicShape { oval, rrect }
 class _UniDetailPageHeader extends StatelessWidget {
   const _UniDetailPageHeader({
     required this.pic,
+    required this.onPlayCover,
     required this.backgroundPic,
     required this.picShape,
     required this.title,
@@ -261,6 +266,7 @@ class _UniDetailPageHeader extends StatelessWidget {
   });
 
   final Future<ImageProvider?> pic;
+  final VoidCallback? onPlayCover;
   final Future<ImageProvider?> backgroundPic;
   final PicShape picShape;
 
@@ -303,46 +309,49 @@ class _UniDetailPageHeader extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              FutureBuilder(
-                future: pic,
-                builder: (context, snapshot) {
-                  final placeholder = Icon(
-                    Symbols.broken_image,
-                    size: 200.0,
-                    color: scheme.onSurface,
-                  );
-                  return switch (snapshot.connectionState) {
-                    ConnectionState.done => snapshot.data == null
-                        ? placeholder
-                        : switch (picShape) {
-                            PicShape.oval => ClipOval(
-                                child: Image(
-                                  image: snapshot.data!,
-                                  width: 200.0,
-                                  height: 200.0,
-                                  errorBuilder: (_, __, ___) => placeholder,
-                                ),
-                              ),
-                            PicShape.rrect => ClipRRect(
-                                borderRadius: BorderRadius.circular(8.0),
-                                child: Image(
-                                  image: snapshot.data!,
-                                  width: 200.0,
-                                  height: 200.0,
-                                  errorBuilder: (_, __, ___) => placeholder,
-                                ),
-                              ),
-                          },
-                    _ => const SizedBox(
-                        width: 200,
-                        height: 200,
-                        child: Center(
-                          child: CircularProgressIndicator(),
-                        ),
-                      ),
-                  };
-                },
-              ),
+              HoverPlayCover(
+                  onPlay: onPlayCover,
+                  tooltip: '播放专辑 · $title',
+                  child: FutureBuilder(
+                    future: pic,
+                    builder: (context, snapshot) {
+                      final placeholder = Icon(
+                        Symbols.broken_image,
+                        size: 200.0,
+                        color: scheme.onSurface,
+                      );
+                      return switch (snapshot.connectionState) {
+                        ConnectionState.done => snapshot.data == null
+                            ? placeholder
+                            : switch (picShape) {
+                                PicShape.oval => ClipOval(
+                                    child: Image(
+                                      image: snapshot.data!,
+                                      width: 200.0,
+                                      height: 200.0,
+                                      errorBuilder: (_, __, ___) => placeholder,
+                                    ),
+                                  ),
+                                PicShape.rrect => ClipRRect(
+                                    borderRadius: BorderRadius.circular(8.0),
+                                    child: Image(
+                                      image: snapshot.data!,
+                                      width: 200.0,
+                                      height: 200.0,
+                                      errorBuilder: (_, __, ___) => placeholder,
+                                    ),
+                                  ),
+                              },
+                        _ => const SizedBox(
+                            width: 200,
+                            height: 200,
+                            child: Center(
+                              child: CircularProgressIndicator(),
+                            ),
+                          ),
+                      };
+                    },
+                  )),
               const SizedBox(width: 16.0),
               Expanded(
                 child: Column(

@@ -65,7 +65,8 @@ class AlbumArtistFilterButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 202),
       height: 40,
       child: FilledButton.tonal(
         onPressed: () => showDialog<void>(
@@ -75,7 +76,7 @@ class AlbumArtistFilterButton extends StatelessWidget {
             onSelected: onSelected,
           ),
         ),
-        child: Text(label),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
     );
   }

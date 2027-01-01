@@ -6,20 +6,23 @@ class ArtworkThumbnail extends StatelessWidget {
     required this.image,
     required this.size,
     this.circle = false,
+    this.placeholder,
   });
 
   final Future<ImageProvider?>? image;
   final double size;
   final bool circle;
+  final Widget? placeholder;
 
   @override
   Widget build(BuildContext context) {
-    final fallback = Image.asset(
-      'app_icon.ico',
-      width: size,
-      height: size,
-      fit: BoxFit.cover,
-    );
+    final fallback = placeholder ??
+        Image.asset(
+          'app_icon.ico',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+        );
     final artwork = image == null
         ? fallback
         : FutureBuilder<ImageProvider?>(

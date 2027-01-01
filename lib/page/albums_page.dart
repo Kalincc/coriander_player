@@ -1,5 +1,6 @@
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/component/album_tile.dart';
+import 'package:coriander_player/component/interaction_motion.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/page/album_artist_filter.dart';
 import 'package:coriander_player/page/album_grouped_view.dart';
@@ -116,6 +117,11 @@ class _AlbumsPageState extends State<AlbumsPage> {
           }),
         ),
         PopupMenuButton<_AlbumLayout>(
+          popUpAnimationStyle: InteractionMotion.enabled(context)
+              ? const AnimationStyle(
+                  duration: InteractionMotion.button,
+                  reverseDuration: InteractionMotion.button)
+              : AnimationStyle.noAnimation,
           tooltip: '切换专辑视图；现在：${layout.label}',
           icon: Icon(layout.icon),
           initialValue: layout,

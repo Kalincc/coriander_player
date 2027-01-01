@@ -257,7 +257,7 @@ class _LyricTileListState extends State<LyricTileList> {
   LyricViewTile _tile(int index) => LyricViewTile(
         key: index == widget.currentLine ? widget.currentTileKey : null,
         line: widget.lyric.lines[index],
-        opacity: index == widget.currentLine ? 1 : .18,
+        opacity: index == widget.currentLine ? 1 : .34,
         onTap: () => widget.onTap(index),
       );
 

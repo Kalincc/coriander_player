@@ -1,4 +1,4 @@
-import 'dart:ui';
+import 'dart:math' as math;
 
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/page/uni_page_components.dart';
@@ -91,7 +91,7 @@ class MultiSelectController<T> extends ChangeNotifier {
 /// `enableSortMethod` 为 `true` 时，`sortMethods` 不可为空且必须包含一个 `SortMethodDesc`
 ///
 /// `defaultContentView` 表示默认的内容视图。如果设置为 `ContentView.list`，就以单行列表视图展示内容；
-/// 如果是 `ContentView.table`，就以最大 300 * 64 的子组件以 8 为间距组成的表格展示内容。
+/// 表格视图默认使用紧凑行，也可以为封面指定单独的布局。
 ///
 /// `multiSelectController` 可以使页面进入多选状态。如果它不为空，则 `multiSelectViewActions` 也不可为空
 class UniPage<T> extends StatefulWidget {
@@ -102,6 +102,9 @@ class UniPage<T> extends StatefulWidget {
     this.subtitle,
     required this.contentList,
     required this.contentBuilder,
+    this.listHeader,
+    this.tableBuilder,
+    this.tableGrid = gridDelegate,
     this.primaryAction,
     required this.enableShufflePlay,
     required this.enableSortMethod,
@@ -121,6 +124,9 @@ class UniPage<T> extends StatefulWidget {
 
   final List<T> contentList;
   final ContentBuilder<T> contentBuilder;
+  final Widget? listHeader;
+  final ContentBuilder<T>? tableBuilder;
+  final SliverGridDelegateWithMaxCrossAxisExtent tableGrid;
 
   final Widget? primaryAction;
 
@@ -147,6 +153,7 @@ class _UniPageState<T> extends State<UniPage<T>> {
   late SortOrder currSortOrder = widget.pref.sortOrder;
   late ContentView currContentView = widget.pref.contentView;
   late ScrollController scrollController = ScrollController();
+  final _gridKey = GlobalKey();
 
   @override
   void initState() {
@@ -154,22 +161,32 @@ class _UniPageState<T> extends State<UniPage<T>> {
     currSortMethod?.method(widget.contentList, currSortOrder);
     if (widget.locateTo == null) return;
 
-    int targetAt = widget.contentList.indexOf(widget.locateTo as T);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (currContentView == ContentView.list) {
-        scrollController.jumpTo(targetAt * 64);
-      } else {
-        final renderObject = context.findRenderObject();
-        if (renderObject is RenderBox) {
-          final ratio =
-              PlatformDispatcher.instance.views.first.devicePixelRatio;
-          final width = renderObject.size.width - 32;
-          final crossAxisCount = (width * ratio / 300).floor();
-          final offset = (targetAt ~/ crossAxisCount) * (64.0 + 8.0);
-          scrollController.jumpTo(offset);
-        }
+      if (!mounted || !scrollController.hasClients || widget.locateTo == null) {
+        return;
       }
+      final targetAt = widget.contentList.indexOf(widget.locateTo as T);
+      if (targetAt < 0) return;
+      var offset = targetAt * 64.0;
+      if (currContentView == ContentView.table) {
+        final width = _gridKey.currentContext!.size!.width;
+        final grid = widget.tableGrid;
+        final columns = math.max(1,
+            (width / (grid.maxCrossAxisExtent + grid.crossAxisSpacing)).ceil());
+        final cell = (width - (columns - 1) * grid.crossAxisSpacing) / columns;
+        offset = (targetAt ~/ columns) *
+            ((grid.mainAxisExtent ?? cell / grid.childAspectRatio) +
+                grid.mainAxisSpacing);
+      }
+      scrollController
+          .jumpTo(offset.clamp(0.0, scrollController.position.maxScrollExtent));
     });
+  }
+
+  @override
+  void dispose() {
+    scrollController.dispose();
+    super.dispose();
   }
 
   @override
@@ -246,7 +263,9 @@ class _UniPageState<T> extends State<UniPage<T>> {
       MultiSelectController<T>? multiSelectController, List<Widget> actions) {
     return PageScaffold(
       title: widget.title,
-      subtitle: widget.subtitle,
+      subtitle: multiSelectController?.enableMultiSelectView == true
+          ? '已选 ${multiSelectController!.selected.length} 首'
+          : widget.subtitle,
       actions: multiSelectController == null
           ? actions
           : multiSelectController.enableMultiSelectView
@@ -257,24 +276,30 @@ class _UniPageState<T> extends State<UniPage<T>> {
           : Material(
               type: MaterialType.transparency,
               child: switch (currContentView) {
-                ContentView.list => ListView.builder(
-                    controller: scrollController,
-                    padding: const EdgeInsets.only(bottom: 96.0),
-                    itemCount: widget.contentList.length,
-                    itemExtent: 64,
-                    itemBuilder: (context, i) => widget.contentBuilder(
-                      context,
-                      widget.contentList[i],
-                      i,
-                      multiSelectController,
-                    ),
-                  ),
+                ContentView.list => Column(children: [
+                    if (widget.listHeader != null) widget.listHeader!,
+                    Expanded(
+                        child: ListView.builder(
+                      controller: scrollController,
+                      padding: const EdgeInsets.only(bottom: 16.0),
+                      itemCount: widget.contentList.length,
+                      itemExtent: 64,
+                      itemBuilder: (context, i) => widget.contentBuilder(
+                        context,
+                        widget.contentList[i],
+                        i,
+                        multiSelectController,
+                      ),
+                    ))
+                  ]),
                 ContentView.table => GridView.builder(
+                    key: _gridKey,
                     controller: scrollController,
-                    padding: const EdgeInsets.only(bottom: 96.0),
-                    gridDelegate: gridDelegate,
+                    padding: const EdgeInsets.only(bottom: 16.0),
+                    gridDelegate: widget.tableGrid,
                     itemCount: widget.contentList.length,
-                    itemBuilder: (context, i) => widget.contentBuilder(
+                    itemBuilder: (context, i) =>
+                        (widget.tableBuilder ?? widget.contentBuilder)(
                       context,
                       widget.contentList[i],
                       i,

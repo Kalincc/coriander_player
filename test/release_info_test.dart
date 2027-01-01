@@ -32,7 +32,11 @@ void main() {
   });
 
   test('release constants point to the fork', () {
-    expect(currentReleaseVersion, '1.5.1-kalin.28');
+    expect(currentReleaseVersion, '1.5.1-kalin.30');
+    expect(
+        ForkReleaseVersion.parse(currentReleaseVersion) >
+            ForkReleaseVersion.parse('v1.5.1-kalin.28'),
+        isTrue);
     expect(releaseRepositoryOwner, 'Kalincc');
     expect(releaseRepositoryName, 'coriander_player');
   });

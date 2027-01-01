@@ -47,7 +47,7 @@ void main() {
   });
 
   testWidgets(
-      'edge hover shifts content and player, pinning keeps the gear visible',
+      'only the logo and icons expand the rail, and pinning keeps labels visible',
       (tester) async {
     tester.view.physicalSize = const Size(1200, 680);
     tester.view.devicePixelRatio = 1;
@@ -66,8 +66,8 @@ void main() {
         StatefulShellRoute.indexedStack(
           builder: (_, __, navigation) => AppShell(
             navigation: navigation,
-            nowPlaying: const Align(
-                alignment: Alignment.bottomCenter, child: Text('player')),
+            nowPlaying: const SizedBox(
+                height: 100, child: Center(child: Text('player'))),
           ),
           branches: [
             for (final item in destinations)
@@ -87,55 +87,80 @@ void main() {
     await mouse.addPointer(location: const Offset(400, 300));
     addTearDown(mouse.removePointer);
     double x(String text) => tester.getCenter(find.text(text)).dx;
-    final titleCenter = tester.getCenter(find.byType(TextField));
-    expect(titleCenter.dx, 600);
-    expect(x(paths.AUDIOS_PAGE), 600);
-    expect(x('player'), 600);
-    await mouse.moveTo(const Offset(6, 300));
-    await tester.pump(const Duration(milliseconds: 60));
-    await mouse.moveTo(const Offset(300, 300));
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(x('player'), 600);
-    await mouse.moveTo(const Offset(6, 300));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pumpAndSettle();
-    expect(x(paths.AUDIOS_PAGE), 732);
-    expect(x('player'), 732);
-    expect(tester.getCenter(find.byType(TextField)), titleCenter);
     final menu = find.byType(SideNav);
-    for (final label in ['搜索', '设置']) {
-      expect(
-          find.descendant(of: menu, matching: find.text(label)), findsNothing);
-    }
-    final gear = find.byTooltip('设置');
+    double rail() => tester.getSize(menu).width;
+    Finder icon(int index) => find.descendant(
+        of: menu, matching: find.byIcon(destinations[index].icon));
+    const wait = Duration(milliseconds: 400);
+    expect(rail(), SideNav.railWidth);
+    expect(x(paths.AUDIOS_PAGE), 642);
+    expect(x('player'), 600);
+    final field = tester.getRect(find.byType(TextField));
+    final bar = tester.element(find.text('player'));
+    expect(find.text('音乐'), findsNothing);
+    await mouse.moveTo(const Offset(6, 300));
+    await tester.pump(wait);
+    await tester.pumpAndSettle();
+    expect(rail(), SideNav.railWidth);
+    final logo = tester.getCenter(find.byType(CorianderMark));
+    await mouse.moveTo(logo);
+    await tester.pump(const Duration(milliseconds: 60));
+    await mouse.moveTo(const Offset(6, 300));
+    await tester.pump(wait);
+    await tester.pumpAndSettle();
+    expect(rail(), SideNav.railWidth);
+    await mouse.moveTo(logo);
+    await tester.pump(wait);
+    await tester.pumpAndSettle();
+    expect(rail(), SideNav.fullWidth);
+    expect(x(paths.AUDIOS_PAGE), 642);
+    expect(tester.getRect(find.byType(TextField)), field);
+    expect(x('player'), 600);
+    expect(find.text('音乐'), findsOneWidget);
+    expect(find.text('搜索'), findsNothing);
+    final gear = icon(settingsBranch);
     final position = tester.getCenter(gear);
     expect(position.dx, lessThan(60));
-    expect(position.dy, greaterThan(620));
-    await mouse.moveTo(position);
+    expect(position.dy, inInclusiveRange(520, 580));
+    await mouse.moveTo(tester.getCenter(find.text('设置')));
+    await tester.pump(wait);
     await tester.tap(gear);
     await tester.pumpAndSettle();
     expect(find.text(paths.SETTINGS_PAGE), findsOneWidget);
+    expect(tester.element(find.text('player')), same(bar));
+    expect(tester.widget<SideNav>(menu).selected, settingsBranch);
     await mouse.moveTo(const Offset(800, 300));
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(x('player'), 732);
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(rail(), SideNav.fullWidth);
     await mouse.moveTo(position);
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(wait);
     await tester.pumpAndSettle();
-    expect(x('player'), 732);
+    expect(rail(), SideNav.fullWidth);
     await mouse.moveTo(const Offset(800, 300));
-    await tester.pump(const Duration(milliseconds: 330));
+    await tester.pump(wait);
     await tester.pumpAndSettle();
-    expect(x('player'), 600);
+    expect(rail(), SideNav.railWidth);
+    await mouse.moveTo(tester.getCenter(icon(1)));
+    await tester.pump(wait);
+    await tester.pumpAndSettle();
+    expect(rail(), SideNav.fullWidth);
+    await tester.tap(icon(1));
+    await tester.pumpAndSettle();
+    expect(find.text(paths.AUDIOS_PAGE), findsOneWidget);
     pinned.value = true;
     await tester.pumpAndSettle();
-    await mouse.moveTo(position);
     await mouse.moveTo(const Offset(800, 300));
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(wait);
     await tester.pumpAndSettle();
-    expect(x('player'), 732);
+    expect(rail(), SideNav.fullWidth);
+    expect(x(paths.AUDIOS_PAGE), 709);
     tester.view.physicalSize = const Size(800, 600);
     await tester.pumpAndSettle();
-    expect(x('player'), 440);
+    expect(x(paths.AUDIOS_PAGE), 509);
+    expect(x('player'), 400);
+    pinned.value = false;
+    await tester.pumpAndSettle();
+    expect(rail(), SideNav.railWidth);
     tester.view.physicalSize = const Size(507, 600);
     await tester.pumpAndSettle();
     expect(x('player'), 253.5);

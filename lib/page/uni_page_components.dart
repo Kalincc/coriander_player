@@ -13,9 +13,11 @@ class ShufflePlay<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FilledButton.icon(
-      onPressed: () => PlayService.instance.playbackService.shuffleAndPlay(
-        contentList as List<Audio>,
-      ),
+      onPressed: contentList.isEmpty
+          ? null
+          : () => PlayService.instance.playbackService.shuffleAndPlay(
+                contentList as List<Audio>,
+              ),
       icon: const Icon(Symbols.shuffle),
       label: const Text("随机播放"),
       style: const ButtonStyle(
@@ -66,9 +68,9 @@ class SortMethodComboBox<T> extends StatelessWidget {
           height: 40.0,
           child: Material(
             borderRadius: borderRadius,
-            color: scheme.secondaryContainer,
+            color: scheme.surfaceContainerHigh,
             child: InkWell(
-              hoverColor: scheme.onSecondaryContainer.withOpacity(0.08),
+              hoverColor: scheme.primary.withAlpha(22),
               borderRadius: borderRadius,
               onTap: () {
                 if (menuController.isOpen) {
@@ -118,7 +120,7 @@ class SortOrderSwitch<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     var isAscending = sortOrder == SortOrder.ascending;
-    return IconButton.filledTonal(
+    return IconButton(
       tooltip: "切换排序顺序；现在：${isAscending ? "升序" : "降序"}",
       onPressed: () => setSortOrder(
         isAscending ? SortOrder.decending : SortOrder.ascending,
@@ -137,12 +139,12 @@ class ContentViewSwitch<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     var isListView = contentView == ContentView.list;
-    return IconButton.filledTonal(
+    return IconButton(
       tooltip: "切换页面视图；现在：${isListView ? "列表" : "表格"}",
       onPressed: () => setContentView(
         isListView ? ContentView.table : ContentView.list,
       ),
-      icon: Icon(isListView ? Symbols.list : Symbols.table),
+      icon: Icon(isListView ? Symbols.grid_view : Symbols.format_list_bulleted),
     );
   }
 }

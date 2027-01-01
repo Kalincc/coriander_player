@@ -2,6 +2,7 @@ import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/utils.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/component/audio_tile.dart';
+import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/app_paths.dart' as app_paths;
 import 'package:coriander_player/page/uni_detail_page.dart';
 import 'package:coriander_player/page/uni_page.dart';
@@ -28,6 +29,8 @@ class AlbumDetailPage extends StatelessWidget {
       pref: AppPreference.instance.albumDetailPagePref,
       primaryContent: album,
       primaryPic: album.cover,
+      onPlayCover: () =>
+          PlayService.instance.playbackService.play(0, secondaryContent),
       backgroundPic: album.works.first.cover,
       picShape: PicShape.rrect,
       title: album.name,

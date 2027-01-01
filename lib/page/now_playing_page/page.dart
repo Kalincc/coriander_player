@@ -7,22 +7,24 @@ import 'package:coriander_player/app_preference.dart';
 import 'component/cover_motion.dart';
 import 'component/album_light.dart';
 import 'component/immersive_stage.dart';
+import 'component/stage_layout.dart';
 import 'package:coriander_player/hotkeys_helper.dart';
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyEvent, KeyDownEvent, LogicalKeyboardKey;
 import 'package:coriander_player/component/title_bar.dart';
+import 'package:coriander_player/component/interaction_motion.dart';
 import 'package:coriander_player/component/now_playing_favorite_button.dart';
 import 'package:coriander_player/utils.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/component/responsive_builder.dart';
 import 'package:coriander_player/page/now_playing_page/component/current_playlist_view.dart';
-import 'package:coriander_player/page/now_playing_page/component/filled_icon_button_style.dart';
+import 'package:coriander_player/component/playback_controls.dart';
+import 'package:coriander_player/component/playback_interaction.dart';
 import 'package:coriander_player/page/now_playing_page/component/now_playing_spectrum.dart';
 import 'package:coriander_player/page/now_playing_page/component/vertical_lyric_view.dart';
 import 'package:coriander_player/app_paths.dart' as app_paths;
 import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/play_service/playback_service.dart';
-import 'package:coriander_player/src/bass/bass_player.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -113,12 +115,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
           final mode = pref.backdrop.value;
           final theme = Theme.of(context);
           final night = mode == PlaybackBackdrop.night;
-          final local = night
-              ? theme.copyWith(
-                  colorScheme: ColorScheme.fromSeed(
-                      seedColor: theme.colorScheme.primary,
-                      brightness: Brightness.dark))
-              : theme;
+          final local = night ? _nightTheme(theme) : theme;
           return Theme(
               data: local,
               child: ImmersiveStage(
@@ -126,7 +123,20 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                   enabled: _full.value && pref.autoHide.value,
                   clock: pref.showClock.value,
                   child: Stack(fit: StackFit.expand, children: [
-                    ColoredBox(color: local.colorScheme.secondaryContainer),
+                    if (mode == PlaybackBackdrop.automatic)
+                      DecoratedBox(
+                          decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                            local.colorScheme.secondaryContainer,
+                            Color.alphaBlend(
+                                local.colorScheme.surface.withAlpha(112),
+                                local.colorScheme.secondaryContainer)
+                          ])))
+                    else
+                      ColoredBox(color: local.colorScheme.secondaryContainer),
                     if (mode == PlaybackBackdrop.blur)
                       _CoverBackground(playbackService),
                     if (mode == PlaybackBackdrop.flow ||
@@ -145,6 +155,23 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
         });
   }
 
+  ThemeData _nightTheme(ThemeData theme) {
+    final colors = ColorScheme.fromSeed(
+        seedColor: theme.colorScheme.primary, brightness: Brightness.dark);
+    // A light application theme also supplies light-mode icon and text defaults.
+    return theme.copyWith(
+      colorScheme: colors,
+      iconTheme: theme.iconTheme.copyWith(color: colors.onSurfaceVariant),
+      iconButtonTheme: IconButtonThemeData(
+          style: IconButton.styleFrom(
+                  foregroundColor: colors.onSurfaceVariant,
+                  disabledForegroundColor: colors.onSurface.withAlpha(96))
+              .merge(theme.iconButtonTheme.style)),
+      textTheme: theme.textTheme
+          .apply(bodyColor: colors.onSurface, displayColor: colors.onSurface),
+    );
+  }
+
   Widget _player(PlaybackBackdrop mode) {
     final spectrum = AppPreference.instance.nowPlayingPagePref.spectrum;
     final visual = AppPreference.instance.nowPlayingPagePref.visual;
@@ -161,19 +188,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                   const Expanded(
                       child: DragToMoveArea(child: SizedBox.expand())),
                   SceneMenu(pref: pref, save: _save),
-                  CoverMotionMenu(
-                    needle: pref.showNeedle,
-                    onNeedle: (v) {
-                      pref.showNeedle.value = v;
-                      _save();
-                    },
-                    mode: AppPreference.instance.nowPlayingPagePref.coverMotion,
-                    onChanged: (mode) {
-                      AppPreference
-                          .instance.nowPlayingPagePref.coverMotion.value = mode;
-                      unawaited(AppPreference.instance.save());
-                    },
-                  ),
+                  CoverMotionMenu.preferences(),
                   SpectrumMenu(
                     visual: visual,
                     onVisual: (v) {
@@ -376,43 +391,6 @@ class _NowPlayingMoreAction extends StatelessWidget {
   }
 }
 
-class _DesktopLyricSwitch extends StatelessWidget {
-  const _DesktopLyricSwitch();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return ListenableBuilder(
-      listenable: PlayService.instance.desktopLyricService,
-      builder: (context, _) {
-        final desktopLyricService = PlayService.instance.desktopLyricService;
-        return FutureBuilder(
-          future: desktopLyricService.desktopLyric,
-          builder: (context, snapshot) => IconButton(
-            tooltip: "桌面歌词；现在：${snapshot.data == null ? "禁用" : "启用"}",
-            onPressed: snapshot.data == null
-                ? desktopLyricService.startDesktopLyric
-                : desktopLyricService.isLocked
-                    ? desktopLyricService.sendUnlockMessage
-                    : desktopLyricService.killDesktopLyric,
-            icon: snapshot.connectionState == ConnectionState.done
-                ? Icon(
-                    desktopLyricService.isLocked ? Symbols.lock : Symbols.toast,
-                    fill: snapshot.data == null ? 0 : 1,
-                  )
-                : const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(),
-                  ),
-            color: scheme.onSecondaryContainer,
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _NowPlayingVolDspSlider extends StatefulWidget {
   const _NowPlayingVolDspSlider();
 
@@ -426,7 +404,16 @@ class _NowPlayingVolDspSliderState extends State<_NowPlayingVolDspSlider> {
   final dragVolDsp = ValueNotifier(
     AppPreference.instance.playbackPref.volumeDsp,
   );
-  bool isDragging = false;
+  void _update(double value) {
+    playbackService.setVolumeDsp(value);
+    dragVolDsp.value = value;
+  }
+
+  @override
+  void dispose() {
+    dragVolDsp.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -441,177 +428,49 @@ class _NowPlayingVolDspSliderState extends State<_NowPlayingVolDspSlider> {
         ),
       ),
       menuChildren: [
-        SliderTheme(
-          data: const SliderThemeData(
-            showValueIndicator: ShowValueIndicator.always,
-          ),
-          child: ValueListenableBuilder(
-            valueListenable: dragVolDsp,
-            builder: (context, dragVolDspValue, _) => Slider(
-              thumbColor: scheme.primary,
-              activeColor: scheme.primary,
-              inactiveColor: scheme.outline,
-              min: 0.0,
-              max: 1.0,
-              value: isDragging ? dragVolDspValue : playbackService.volumeDsp,
-              label: "${(dragVolDspValue * 100).toInt()}",
-              onChangeStart: (value) {
-                isDragging = true;
-                dragVolDsp.value = value;
-                playbackService.setVolumeDsp(value);
-              },
-              onChanged: (value) {
-                dragVolDsp.value = value;
-                playbackService.setVolumeDsp(value);
-              },
-              onChangeEnd: (value) {
-                isDragging = false;
-                dragVolDsp.value = value;
-                playbackService.setVolumeDsp(value);
-              },
-            ),
-          ),
-        ),
+        MenuEntrance(
+            child: VolumeWheel(
+                onChanged: _update,
+                child: SliderTheme(
+                  data: const SliderThemeData(
+                    showValueIndicator: ShowValueIndicator.onDrag,
+                  ),
+                  child: ValueListenableBuilder(
+                    valueListenable: dragVolDsp,
+                    builder: (context, dragVolDspValue, _) => Slider(
+                      thumbColor: scheme.primary,
+                      activeColor: scheme.primary,
+                      inactiveColor: scheme.outline,
+                      min: 0.0,
+                      max: 1.0,
+                      value: dragVolDspValue.clamp(0.0, 1.0),
+                      label: "${(dragVolDspValue * 100).toInt()}",
+                      onChanged: _update,
+                    ),
+                  ),
+                ))),
       ],
-      builder: (context, controller, _) => IconButton(
-        tooltip: "音量",
-        onPressed: () {
-          if (controller.isOpen) {
-            controller.close();
-          } else {
-            controller.open();
-          }
-        },
-        icon: const Icon(Symbols.volume_up),
-        color: scheme.onSecondaryContainer,
-      ),
+      builder: (context, controller, _) => VolumeWheel(
+          onChanged: _update,
+          child: IconButton(
+            tooltip: "音量",
+            onPressed: () {
+              if (controller.isOpen) {
+                controller.close();
+              } else {
+                dragVolDsp.value =
+                    AppPreference.instance.playbackPref.volumeDsp;
+                controller.open();
+              }
+            },
+            icon: const Icon(Symbols.volume_up),
+            color: scheme.onSecondaryContainer,
+          )),
     );
   }
 }
 
-class _NowPlayingPlayModeSwitch extends StatelessWidget {
-  const _NowPlayingPlayModeSwitch();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final playbackService = PlayService.instance.playbackService;
-
-    return ValueListenableBuilder(
-      valueListenable: playbackService.playMode,
-      builder: (context, playMode, _) {
-        late IconData result;
-        if (playMode == PlayMode.forward) {
-          result = Symbols.repeat;
-        } else if (playMode == PlayMode.loop) {
-          result = Symbols.repeat_on;
-        } else {
-          result = Symbols.repeat_one_on;
-        }
-
-        return IconButton(
-          tooltip: "播放模式；现在：${switch (playMode) {
-            PlayMode.forward => "顺序播放",
-            PlayMode.loop => "列表循环",
-            PlayMode.singleLoop => "单曲循环",
-          }}",
-          onPressed: () {
-            if (playMode == PlayMode.forward) {
-              playbackService.setPlayMode(PlayMode.loop);
-            } else if (playMode == PlayMode.loop) {
-              playbackService.setPlayMode(PlayMode.singleLoop);
-            } else {
-              playbackService.setPlayMode(PlayMode.forward);
-            }
-          },
-          icon: Icon(result),
-          color: scheme.onSecondaryContainer,
-        );
-      },
-    );
-  }
-}
-
-class _NowPlayingShuffleSwitch extends StatelessWidget {
-  const _NowPlayingShuffleSwitch();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final playbackService = PlayService.instance.playbackService;
-
-    return ValueListenableBuilder(
-      valueListenable: playbackService.shuffle,
-      builder: (context, shuffle, _) => IconButton(
-        tooltip: "随机；现在：${shuffle ? "启用" : "禁用"}",
-        onPressed: () {
-          playbackService.useShuffle(!shuffle);
-        },
-        icon: Icon(shuffle ? Symbols.shuffle_on : Symbols.shuffle),
-        color: scheme.onSecondaryContainer,
-      ),
-    );
-  }
-}
-
-/// previous audio, pause/resume, next audio
-class _NowPlayingMainControls extends StatelessWidget {
-  const _NowPlayingMainControls();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final playbackService = PlayService.instance.playbackService;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: "上一曲",
-          onPressed: playbackService.lastAudio,
-          icon: const Icon(Symbols.skip_previous),
-          style: LargeFilledIconButtonStyle(primary: false, scheme: scheme),
-        ),
-        const SizedBox(width: 16),
-        StreamBuilder(
-          stream: playbackService.playerStateStream,
-          initialData: playbackService.playerState,
-          builder: (context, snapshot) {
-            final playerState = snapshot.data!;
-            late void Function() onTap;
-            if (playerState == PlayerState.playing) {
-              onTap = playbackService.pause;
-            } else if (playerState == PlayerState.completed) {
-              onTap = playbackService.playAgain;
-            } else {
-              onTap = playbackService.start;
-            }
-
-            return IconButton(
-              tooltip: playerState == PlayerState.playing ? "暂停" : "播放",
-              onPressed: onTap,
-              icon: Icon(
-                playerState == PlayerState.playing
-                    ? Symbols.pause
-                    : Symbols.play_arrow,
-              ),
-              style: LargeFilledIconButtonStyle(primary: true, scheme: scheme),
-            );
-          },
-        ),
-        const SizedBox(width: 16),
-        IconButton(
-          tooltip: "下一曲",
-          onPressed: playbackService.nextAudio,
-          icon: const Icon(Symbols.skip_next),
-          style: LargeFilledIconButtonStyle(primary: false, scheme: scheme),
-        ),
-      ],
-    );
-  }
-}
-
-/// suiggly slider, position and length
+/// Playback position and duration.
 class _NowPlayingSlider extends StatefulWidget {
   const _NowPlayingSlider();
 
@@ -629,110 +488,65 @@ class _NowPlayingSliderState extends State<_NowPlayingSlider> {
   }
 
   bool isDragging = false;
+  String? _track;
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final playbackService = context.watch<PlaybackService>();
     final nowPlayingLength = playbackService.length;
+    final track = playbackService.nowPlaying?.path;
+    if (track != _track) {
+      _track = track;
+      isDragging = false;
+    }
 
-    return Column(
-      children: [
-        SliderTheme(
-          data: const SliderThemeData(
-            showValueIndicator: ShowValueIndicator.always,
-          ),
-          child: StreamBuilder(
-            stream: playbackService.playerStateStream,
-            initialData: playbackService.playerState,
-            builder: (context, playerStateSnapshot) => ListenableBuilder(
-              listenable: dragPosition,
-              builder: (context, _) => StreamBuilder(
-                stream: playbackService.positionStream,
-                initialData: playbackService.position,
-                builder: (context, positionSnapshot) => Slider(
-                  thumbColor: scheme.primary,
-                  activeColor: scheme.primary,
-                  inactiveColor: scheme.outline,
-                  min: 0.0,
-                  max: nowPlayingLength,
-                  value: isDragging
-                      ? dragPosition.value
-                      : positionSnapshot.data! > nowPlayingLength
-                          ? nowPlayingLength
-                          : positionSnapshot.data!,
-                  label: Duration(
-                    milliseconds: (dragPosition.value * 1000).toInt(),
-                  ).toStringHMMSS(),
-                  onChangeStart: (value) {
-                    isDragging = true;
-                    dragPosition.value = value;
-                  },
-                  onChanged: (value) {
-                    dragPosition.value = value;
-                  },
-                  onChangeEnd: (value) {
-                    isDragging = false;
-                    playbackService.seek(value);
-                  },
-                ),
-                // builder: (context, positionSnapshot) => SquigglySlider(
-                //   thumbColor: scheme.primary,
-                //   activeColor: scheme.primary,
-                //   inactiveColor: scheme.outline,
-                //   useLineThumb: true,
-                //   squiggleAmplitude:
-                //       playerStateSnapshot.data == PlayerState.playing ? 6.0 : 0,
-                //   squiggleWavelength: 10.0,
-                //   squiggleSpeed: 0.08,
-                //   min: 0.0,
-                //   max: nowPlayingLength,
-                //   value: isDragging
-                //       ? dragPosition.value
-                //       : positionSnapshot.data! > nowPlayingLength
-                //           ? nowPlayingLength
-                //           : positionSnapshot.data!,
-                //   label: Duration(
-                //     milliseconds: (dragPosition.value * 1000).toInt(),
-                //   ).toStringHMMSS(),
-                //   onChangeStart: (value) {
-                //     isDragging = true;
-                //     dragPosition.value = value;
-                //   },
-                //   onChanged: (value) {
-                //     dragPosition.value = value;
-                //   },
-                //   onChangeEnd: (value) {
-                //     isDragging = false;
-                //     playbackService.seek(value);
-                //   },
-                // ),
-              ),
+    return StageTimeline(
+      key: ValueKey(track),
+      length: track == null ? 0 : nowPlayingLength,
+      elapsed: StreamBuilder<int>(
+        stream: playbackService.elapsedSeconds,
+        initialData: playbackService.position.floor(),
+        builder: (context, snapshot) =>
+            Text(playbackTime(snapshot.requireData.toDouble())),
+      ),
+      slider: StreamBuilder(
+        stream: playbackService.playerStateStream,
+        initialData: playbackService.playerState,
+        builder: (context, playerStateSnapshot) => ListenableBuilder(
+          listenable: dragPosition,
+          builder: (context, _) => StreamBuilder(
+            stream: playbackService.positionStream,
+            initialData: playbackService.position,
+            builder: (context, positionSnapshot) => Slider(
+              thumbColor: scheme.primary,
+              activeColor: scheme.primary,
+              inactiveColor: scheme.onSecondaryContainer.withAlpha(55),
+              min: 0.0,
+              max: nowPlayingLength,
+              value: isDragging
+                  ? dragPosition.value
+                  : positionSnapshot.data! > nowPlayingLength
+                      ? nowPlayingLength
+                      : positionSnapshot.data!,
+              label: Duration(
+                milliseconds: (dragPosition.value * 1000).toInt(),
+              ).toStringHMMSS(),
+              onChangeStart: (value) {
+                isDragging = true;
+                dragPosition.value = value;
+              },
+              onChanged: (value) {
+                dragPosition.value = value;
+              },
+              onChangeEnd: (value) {
+                if (playbackService.nowPlaying?.path != track) return;
+                isDragging = false;
+                playbackService.seek(value);
+              },
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              StreamBuilder<int>(
-                stream: playbackService.elapsedSeconds,
-                initialData: playbackService.position.floor(),
-                builder: (context, snapshot) => Text(
-                  Duration(seconds: snapshot.requireData).toStringHMMSS(),
-                  style: TextStyle(color: scheme.onSecondaryContainer),
-                ),
-              ),
-              Text(
-                Duration(
-                  milliseconds: (nowPlayingLength * 1000).toInt(),
-                ).toStringHMMSS(),
-                style: TextStyle(color: scheme.onSecondaryContainer),
-              ),
-            ],
-          ),
-        )
-      ],
+      ),
     );
   }
 }
@@ -790,32 +604,15 @@ class __NowPlayingInfoState extends State<_NowPlayingInfo> {
 
     return Column(
       children: [
-        PlayerChrome(
-            child: SizedBox(
-                width: 400,
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        nowPlaying == null
-                            ? "Coriander Music"
-                            : nowPlaying.title,
-                        maxLines: 1,
-                        style: TextStyle(
-                          color: scheme.onSecondaryContainer,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 20,
-                        ),
-                      ),
-                      Text(
-                        nowPlaying == null
-                            ? "Enjoy Music"
-                            : "${nowPlaying.displayArtist} - ${nowPlaying.album}",
-                        maxLines: 1,
-                        style: TextStyle(color: scheme.onSecondaryContainer),
-                      ),
-                    ]))),
-        const SizedBox(height: 16),
+        StageHeading(
+            track: nowPlaying?.path,
+            title: nowPlaying?.title ?? 'Coriander Music',
+            subtitle: nowPlaying == null
+                ? 'Enjoy Music'
+                : [nowPlaying.displayArtist, nowPlaying.album]
+                    .where((part) => part.trim().isNotEmpty)
+                    .join('   ·   ')),
+        const SizedBox(height: 12),
         Expanded(
           child: Center(
             child: RepaintBoundary(
@@ -841,12 +638,18 @@ class __NowPlayingInfoState extends State<_NowPlayingInfo> {
                         child: ValueListenableBuilder(
                             valueListenable: AppPreference
                                 .instance.nowPlayingPagePref.coverMotion,
-                            builder: (context, mode, _) => Image(
-                                image: image,
-                                fit: mode == CoverMotion.still
-                                    ? BoxFit.contain
-                                    : BoxFit.cover,
-                                errorBuilder: (_, __, ___) => placeholder)));
+                            builder: (context, mode, _) {
+                              final cover = Image(
+                                  image: image,
+                                  fit: mode == CoverMotion.still
+                                      ? BoxFit.contain
+                                      : BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => placeholder);
+                              // Vinyl already transitions the complete disc.
+                              if (mode == CoverMotion.vinyl) return cover;
+                              return TrackReveal.fade(
+                                  track: snapshot.data!.$1, child: cover);
+                            }));
                   }),
             ),
           ),

@@ -92,88 +92,54 @@ class _NowPlayingPage_SmallState extends State<_NowPlayingPage_Small> {
               ],
             ),
           ),
-          const SizedBox(height: 8.0),
-          const PlayerChrome(
-              child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: _NowPlayingSlider(),
-          )),
-          const SizedBox(height: 8.0),
-          const PlayerChrome(child: _NowPlayingMainControls()),
-          const SizedBox(height: 8.0),
-          PlayerChrome(
-              child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _NowPlayingShuffleSwitch(),
-              _NowPlayingPlayModeSwitch(),
-              _NowPlayingVolDspSlider(),
-              _ExclusiveModeSwitch(),
-              _DesktopLyricSwitch(),
-              ListenableBuilder(
-                listenable: PlayService.instance.playbackService,
-                builder: (context, _) => NowPlayingFavoriteButton(
-                  audio: PlayService.instance.playbackService.nowPlaying,
-                ),
-              ),
-              _NowPlayingMoreAction(),
-            ],
-          ))
+          const SizedBox(height: 8),
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: StageControls(
+                compact: true,
+                timeline: const _NowPlayingSlider(),
+                transport: const PlaybackTransport(),
+                leading: const [
+                  PlaybackShuffleButton(),
+                  PlaybackModeButton(),
+                  _NowPlayingVolDspSlider(),
+                  _ExclusiveModeSwitch()
+                ],
+                trailing: [
+                  const DesktopLyricSwitch(),
+                  ListenableBuilder(
+                      listenable: PlayService.instance.playbackService,
+                      builder: (context, _) => NowPlayingFavoriteButton(
+                          audio:
+                              PlayService.instance.playbackService.nowPlaying)),
+                  const _NowPlayingMoreAction(),
+                ],
+              )),
         ],
       ),
     );
   }
 }
 
-class _NowPlayingSmallViewSwitch extends StatefulWidget {
+class _NowPlayingSmallViewSwitch extends StatelessWidget {
   const _NowPlayingSmallViewSwitch({required this.onTap, required this.icon});
-
-  final void Function() onTap;
+  final VoidCallback onTap;
   final IconData icon;
-
-  @override
-  State<_NowPlayingSmallViewSwitch> createState() =>
-      _NowPlayingSmallViewSwitchState();
-}
-
-class _NowPlayingSmallViewSwitchState
-    extends State<_NowPlayingSmallViewSwitch> {
-  bool visible = false;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-      child: SizedBox(
-        width: 32,
-        child: Material(
-          borderRadius: BorderRadius.circular(16.0),
-          type: MaterialType.transparency,
-          child: Opacity(
-            opacity: visible && !ImmersiveStage.hidden(context) ? 1.0 : 0.0,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16.0),
-              hoverColor: scheme.onSecondaryContainer.withOpacity(0.08),
-              highlightColor: scheme.onSecondaryContainer.withOpacity(0.12),
-              splashColor: scheme.onSecondaryContainer.withOpacity(0.12),
-              onTap: widget.onTap,
-              onHover: (hasEntered) {
-                setState(() {
-                  visible = hasEntered;
-                });
-              },
-              child: Center(
-                child: Icon(
-                  widget.icon,
-                  color: scheme.onSecondaryContainer,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    return PlayerChrome(
+        child: SizedBox(
+            width: 48,
+            child: IconButton(
+                tooltip: icon == Symbols.lyrics
+                    ? '歌词'
+                    : icon == Symbols.queue_music
+                        ? '播放列表'
+                        : '歌曲封面',
+                icon: Icon(icon, size: 21),
+                onPressed: onTap,
+                color: scheme.onSecondaryContainer.withAlpha(178))));
   }
 }

@@ -6,9 +6,8 @@ class _NowPlayingPage_Large extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const spacer = SizedBox(width: 8.0);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(32.0, 8.0, 32.0, 32.0),
+      padding: const EdgeInsets.fromLTRB(32, 10, 32, 22),
       child: Column(
         children: [
           Expanded(
@@ -36,54 +35,27 @@ class _NowPlayingPage_Large extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 16.0),
-          const PlayerChrome(child: _NowPlayingSlider()),
-          PlayerChrome(
-              child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 24),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _NowPlayingShuffleSwitch(),
-                      spacer,
-                      _NowPlayingPlayModeSwitch(),
-                      spacer,
-                      _NowPlayingVolDspSlider(),
-                      spacer,
-                      _ExclusiveModeSwitch(),
-                    ],
-                  ),
-                ),
-                _NowPlayingMainControls(),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _NowPlayingLargeViewSwitch(),
-                      spacer,
-                      ListenableBuilder(
-                        listenable: PlayService.instance.playbackService,
-                        builder: (context, _) => NowPlayingFavoriteButton(
-                          audio:
-                              PlayService.instance.playbackService.nowPlaying,
-                        ),
-                      ),
-                      spacer,
-                      _DesktopLyricSwitch(),
-                      spacer,
-                      _NowPlayingMoreAction(),
-                    ],
-                  ),
-                )
-              ],
-            ),
-          )),
+          const SizedBox(height: 16),
+          StageControls(
+            compact: false,
+            timeline: const _NowPlayingSlider(),
+            transport: const PlaybackTransport(),
+            leading: const [
+              PlaybackShuffleButton(),
+              PlaybackModeButton(),
+              _NowPlayingVolDspSlider(),
+              _ExclusiveModeSwitch()
+            ],
+            trailing: [
+              const _NowPlayingLargeViewSwitch(),
+              ListenableBuilder(
+                  listenable: PlayService.instance.playbackService,
+                  builder: (context, _) => NowPlayingFavoriteButton(
+                      audio: PlayService.instance.playbackService.nowPlaying)),
+              const DesktopLyricSwitch(),
+              const _NowPlayingMoreAction(),
+            ],
+          ),
         ],
       ),
     );

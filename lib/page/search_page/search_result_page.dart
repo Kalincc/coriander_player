@@ -336,7 +336,7 @@ class _SearchResultPageBody extends StatelessWidget {
         slivers.addAll(buildAlbumResultContent(scheme));
         break;
     }
-    slivers.add(const SliverPadding(padding: EdgeInsets.only(bottom: 96)));
+    slivers.add(const SliverPadding(padding: EdgeInsets.only(bottom: 16)));
     return CustomScrollView(
       key: PageStorageKey((result.query, filter)),
       slivers: slivers,

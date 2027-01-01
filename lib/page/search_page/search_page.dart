@@ -118,7 +118,8 @@ class LocalSearchField extends StatelessWidget {
             decoration: InputDecoration(
               isDense: true,
               filled: true,
-              fillColor: scheme.surface,
+              fillColor:
+                  onTap == null ? scheme.surface : scheme.surfaceContainer,
               contentPadding: const EdgeInsets.symmetric(vertical: 8),
               prefixIconConstraints: const BoxConstraints.tightFor(width: 40),
               prefixIcon: const Icon(Symbols.search, size: 19),
@@ -165,7 +166,7 @@ class SearchPage extends StatelessWidget {
       color: theme.colorScheme.surface,
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+          padding: const EdgeInsets.all(16),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
             child: Column(

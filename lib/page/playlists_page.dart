@@ -57,57 +57,95 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
     return ListenableBuilder(
       listenable: playlistRevision,
       builder: (context, _) {
-        final scheme = Theme.of(context).colorScheme;
+        Widget tile(Playlist item, {bool card = false}) {
+          final colors = Theme.of(context).colorScheme;
+          final artwork = ArtworkThumbnail(
+              image: item.latestAudio?.cover,
+              size: card ? 48 : 46,
+              placeholder: ColoredBox(
+                  color: item.isSystem
+                      ? colors.primaryContainer
+                      : colors.surfaceContainerHighest,
+                  child: Icon(
+                      item.isSystem ? Symbols.favorite : Symbols.queue_music,
+                      size: 23,
+                      fill: item.isSystem ? 1 : 0,
+                      color: colors.primary)));
+          void edit() => editPlaylist(context, item);
+          void remove() => setState(() => removePlaylist(item));
+          final name = Tooltip(
+              message: item.name,
+              child: Text(item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 16,
+                      color:
+                          item.isSystem ? colors.primary : colors.onSurface)));
+          final count = Text('${item.audios.length} 首歌曲',
+              maxLines: 1,
+              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13));
+          return ListTile(
+            tileColor: card ? colors.surfaceContainerLow : Colors.transparent,
+            hoverColor: colors.primary.withAlpha(16),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            contentPadding: EdgeInsets.symmetric(horizontal: card ? 12 : 8),
+            minTileHeight: card ? 88 : 64,
+            leading: artwork,
+            title: card
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [name, const SizedBox(height: 3), count])
+                : name,
+            subtitle: card ? null : count,
+            trailing: item.isSystem
+                ? Icon(Symbols.favorite,
+                    fill: 1, color: colors.primary, size: 19)
+                : card
+                    ? PopupMenuButton<bool>(
+                        tooltip: '歌单操作',
+                        icon: const Icon(Symbols.more_horiz),
+                        onSelected: (rename) => rename ? edit() : remove(),
+                        itemBuilder: (_) => [
+                              const PopupMenuItem(
+                                  value: true, child: Text('编辑')),
+                              PopupMenuItem(
+                                  value: false,
+                                  child: Text('删除',
+                                      style: TextStyle(color: colors.error))),
+                            ])
+                    : Row(mainAxisSize: MainAxisSize.min, children: [
+                        IconButton(
+                            tooltip: '编辑',
+                            onPressed: edit,
+                            icon: const Icon(Symbols.edit, size: 19)),
+                        IconButton(
+                            tooltip: '删除',
+                            onPressed: remove,
+                            color: colors.error,
+                            icon: const Icon(Symbols.delete, size: 19)),
+                      ]),
+            onTap: () =>
+                context.push(app_paths.PLAYLIST_DETAIL_PAGE, extra: item),
+          );
+        }
 
         return UniPage<Playlist>(
           pref: AppPreference.instance.playlistsPagePref,
           title: "歌单",
           subtitle: "${PLAYLISTS.length} 个歌单",
           contentList: PLAYLISTS,
-          contentBuilder: (context, item, i, multiSelectController) => ListTile(
-            leading: ArtworkThumbnail(
-              image: PLAYLISTS[i].latestAudio?.cover,
-              size: 48,
-            ),
-            title: Text(
-              PLAYLISTS[i].name,
-              softWrap: false,
-              maxLines: 1,
-            ),
-            subtitle: Text(
-              "${PLAYLISTS[i].audios.length}首乐曲",
-              softWrap: false,
-              maxLines: 1,
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!PLAYLISTS[i].isSystem) ...[
-                  IconButton(
-                    tooltip: "编辑",
-                    onPressed: () => editPlaylist(context, PLAYLISTS[i]),
-                    icon: const Icon(Symbols.edit),
-                  ),
-                  const SizedBox(width: 8.0),
-                  IconButton(
-                    tooltip: "删除",
-                    onPressed: () => setState(() {
-                      removePlaylist(PLAYLISTS[i]);
-                    }),
-                    color: scheme.error,
-                    icon: const Icon(Symbols.delete),
-                  ),
-                ],
-              ],
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8.0),
-            ),
-            onTap: () => context.push(
-              app_paths.PLAYLIST_DETAIL_PAGE,
-              extra: PLAYLISTS[i],
-            ),
-          ),
+          contentBuilder: (_, item, __, ___) => tile(item),
+          tableGrid: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 380,
+              mainAxisExtent: 88,
+              crossAxisSpacing: 14,
+              mainAxisSpacing: 14),
+          tableBuilder: (_, item, __, ___) => tile(item, card: true),
+          emptyState: const Center(child: Text('点击「新建歌单」开始整理喜欢的歌曲')),
           primaryAction: FilledButton.icon(
             onPressed: () => newPlaylist(context),
             icon: const Icon(Symbols.add),
