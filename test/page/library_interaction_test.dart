@@ -1,6 +1,7 @@
 import 'dart:ui' show PointerDeviceKind;
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/component/audio_tile.dart';
+import 'package:coriander_player/component/artist_tile.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/page/audios_page.dart';
 import 'package:coriander_player/page/settings_page/page.dart';
@@ -49,6 +50,8 @@ void main() {
             value: player, child: const AudiosPage())));
     await tester.pumpAndSettle();
     expect(find.text('时长'), findsOneWidget);
+    expect(find.byTooltip('Song 005'), findsNothing);
+    expect(find.byTooltip('时长'), findsNothing);
     expect(find.byType(AudioTile).evaluate().length, lessThan(30));
     final marker = find.byIcon(Symbols.graphic_eq);
     final originalY = tester.getCenter(marker).dy;
@@ -109,6 +112,73 @@ void main() {
     }
   });
 
+  testWidgets('artist portraits and rows do not echo the artist name',
+      (tester) async {
+    final artist = Artist(name: '孙燕姿');
+    for (final portrait in [true, false]) {
+      await tester.pumpWidget(MaterialApp(
+          home:
+              Scaffold(body: ArtistTile(artist: artist, portrait: portrait))));
+      expect(find.text('孙燕姿'), findsOneWidget);
+      expect(find.byTooltip('孙燕姿'), findsNothing);
+    }
+  });
+
+  testWidgets('windowed transport fades independently and wakes at the bottom',
+      (tester) async {
+    resize(tester, const Size(1200, 680));
+    Widget page({bool enabled = true, bool fullscreen = false}) => MaterialApp(
+        home: Scaffold(
+            body: ImmersiveStage(
+                enabled: enabled,
+                fullscreen: fullscreen,
+                clock: true,
+                child: Column(children: [
+                  const StageHeading(
+                      track: 'id', title: '我要的幸福', subtitle: '孙燕姿'),
+                  const Spacer(),
+                  StageControls(
+                      compact: false,
+                      leading: const [],
+                      trailing: const [],
+                      transport: const Text('transport'),
+                      timeline: Slider(value: .5, onChanged: (_) {})),
+                ]))));
+    await tester.pumpWidget(page());
+    final slider = find.byType(Slider);
+    final title = find.text('我要的幸福');
+    expect(find.byTooltip('孙燕姿'), findsNothing);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(200, 200));
+    addTearDown(mouse.removePointer);
+    await tester.pump(const Duration(milliseconds: 2999));
+    expect(slider.hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pumpAndSettle();
+    expect(slider.hitTestable(), findsNothing);
+    expect(title.hitTestable(), findsOneWidget);
+    expect(find.textContaining(RegExp(r'\d\d:\d\d')), findsNothing);
+    await mouse.moveTo(const Offset(300, 200));
+    await tester.pumpAndSettle();
+    expect(slider.hitTestable(), findsNothing);
+    await mouse.moveTo(const Offset(600, 679));
+    await tester.pumpAndSettle();
+    expect(slider.hitTestable(), findsOneWidget);
+    await mouse.down(tester.getCenter(slider));
+    await tester.pump(const Duration(seconds: 4));
+    expect(slider.hitTestable(), findsOneWidget);
+    await mouse.up();
+    await tester.pump(const Duration(seconds: 3));
+    expect(slider.hitTestable(), findsNothing);
+    await tester.pumpWidget(page(fullscreen: true));
+    expect(slider.hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    expect(title.hitTestable(), findsNothing);
+    await tester.pumpWidget(page(enabled: false));
+    await tester.pump(const Duration(seconds: 4));
+    expect(slider.hitTestable(), findsOneWidget);
+  });
+
   for (final width in [507.0, 929.0, 1440.0]) {
     testWidgets(
         'stage controls at $width expose one seek target and hide together',
@@ -120,6 +190,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
           home: Scaffold(
               body: ImmersiveStage(
+        fullscreen: true,
         enabled: true,
         clock: false,
         child: Padding(

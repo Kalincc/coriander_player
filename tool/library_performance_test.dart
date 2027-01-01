@@ -3,9 +3,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:coriander_player/library/annual_report.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/library/artist_identity_service.dart';
 import 'package:coriander_player/library/listening_report.dart';
+import 'package:coriander_player/library/listening_footprints.dart';
 import 'package:coriander_player/library/local_json_store.dart';
 import 'package:coriander_player/library/playback_history_models.dart';
 import 'package:coriander_player/play_service/playback_history_service.dart';
@@ -64,6 +66,26 @@ void main() {
     await _measure('annual report', () {
       final report = buildListeningReport(history.events, period, metadata);
       expect(report.qualifiedPlayCount, history.events.length);
+    });
+    await _measure('annual report sliced', () async {
+      final report = await runReportBatches(
+          listeningReportSteps(history.events, period, metadata), () => true);
+      expect(report?.qualifiedPlayCount, history.events.length);
+    });
+    await _measure('calendar year review sliced', () async {
+      final report = await runReportBatches(
+          annualReportSteps(
+              history.events.toList(growable: false), now.year, now, metadata),
+          () => true);
+      expect(report!.plays, history.events.length);
+      expect(report.songs, hasLength(10));
+    });
+    await _measure('listening footprints sliced', () async {
+      final summary = await runReportBatches(
+          listeningFootprintSteps(history.events, now, metadata), () => true);
+      expect(summary!.habits[ReportRange.year]!.plays, history.events.length);
+      expect(summary.days.fold<int>(0, (sum, day) => sum + day.plays),
+          history.events.length);
     });
     await _measure('recent 20 x100', () {
       for (var i = 0; i < 100; i++) {

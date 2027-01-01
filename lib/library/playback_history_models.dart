@@ -27,3 +27,22 @@ class PlaybackHistoryEvent {
         qualified: map['qualified'] as bool,
       );
 }
+
+/// Bounded selection even for out-of-order records. Feed newest first when possible.
+class RecentPlays {
+  final _items = <PlaybackHistoryEvent>[];
+  void add(PlaybackHistoryEvent event) {
+    if (_items.length == 20 &&
+        !event.startedAt.isAfter(_items.last.startedAt)) {
+      return;
+    }
+    var i = _items.length;
+    while (i > 0 && event.startedAt.isAfter(_items[i - 1].startedAt)) {
+      i--;
+    }
+    _items.insert(i, event);
+    if (_items.length > 20) _items.removeLast();
+  }
+
+  List<PlaybackHistoryEvent> get items => List.unmodifiable(_items);
+}

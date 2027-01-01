@@ -73,16 +73,13 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
                       color: colors.primary)));
           void edit() => editPlaylist(context, item);
           void remove() => setState(() => removePlaylist(item));
-          final name = Tooltip(
-              message: item.name,
-              child: Text(item.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 16,
-                      color:
-                          item.isSystem ? colors.primary : colors.onSurface)));
+          final name = Text(item.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 16,
+                  color: item.isSystem ? colors.primary : colors.onSurface));
           final count = Text('${item.audios.length} 首歌曲',
               maxLines: 1,
               style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13));

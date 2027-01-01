@@ -22,30 +22,26 @@ class StageHeading extends StatelessWidget {
             child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Tooltip(
-                      message: title,
-                      child: Text(title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: compact ? 23 : 31,
-                              height: 1.25,
-                              fontFamily: 'STZhongsong',
-                              fontFamilyFallback: const [
-                                'SimSun',
-                                'Microsoft YaHei'
-                              ],
-                              color: ink,
-                              letterSpacing: .6))),
+                  Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: compact ? 23 : 31,
+                          height: 1.25,
+                          fontFamily: 'STZhongsong',
+                          fontFamilyFallback: const [
+                            'SimSun',
+                            'Microsoft YaHei'
+                          ],
+                          color: ink,
+                          letterSpacing: .6)),
                   SizedBox(height: compact ? 2 : 6),
-                  Tooltip(
-                      message: subtitle,
-                      child: Text(subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              color: ink.withAlpha(191),
-                              fontSize: compact ? 13 : 15))),
+                  Text(subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: ink.withAlpha(191),
+                          fontSize: compact ? 13 : 15)),
                 ]))));
   }
 }
@@ -74,39 +70,42 @@ class StageControls extends StatelessWidget {
                 child: button),
         ]);
     return PlayerChrome(
-        child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1190),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                  color: scheme.surface.withAlpha(
-                      scheme.brightness == Brightness.dark ? 126 : 118),
-                  borderRadius: BorderRadius.circular(26),
-                  border: Border.all(
-                      color: scheme.onSecondaryContainer.withAlpha(22))),
-              child: Padding(
-                  padding: EdgeInsets.fromLTRB(compact ? 12 : 22, 0,
-                      compact ? 12 : 22, compact ? 4 : 14),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    timeline,
-                    if (compact) ...[
-                      transport,
-                      Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: [...leading, ...trailing]),
-                    ] else
-                      Row(children: [
-                        Expanded(
-                            child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: cluster(leading))),
-                        transport,
-                        Expanded(
-                            child: Align(
-                                alignment: Alignment.centerRight,
-                                child: cluster(trailing))),
-                      ]),
-                  ])),
-            )));
+        controls: true,
+        child: Padding(
+            padding: EdgeInsets.only(bottom: compact ? 16 : 22),
+            child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1190),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                      color: scheme.surface.withAlpha(
+                          scheme.brightness == Brightness.dark ? 126 : 118),
+                      borderRadius: BorderRadius.circular(26),
+                      border: Border.all(
+                          color: scheme.onSecondaryContainer.withAlpha(22))),
+                  child: Padding(
+                      padding: EdgeInsets.fromLTRB(compact ? 12 : 22, 0,
+                          compact ? 12 : 22, compact ? 4 : 14),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        timeline,
+                        if (compact) ...[
+                          transport,
+                          Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [...leading, ...trailing]),
+                        ] else
+                          Row(children: [
+                            Expanded(
+                                child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: cluster(leading))),
+                            transport,
+                            Expanded(
+                                child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: cluster(trailing))),
+                          ]),
+                      ])),
+                ))));
   }
 }
 

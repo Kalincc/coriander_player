@@ -107,6 +107,8 @@ void main() {
       expect(play, findsNothing);
       await mouse.moveTo(tester.getCenter(cover));
       await tester.pumpAndSettle();
+      expect(
+          find.byTooltip('${album.name} · ${album.albumArtist}'), findsNothing);
       expect(player.played, isEmpty);
       await mouse.moveTo(tester.getCenter(play));
       await tester.pumpAndSettle();

@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:coriander_player/app_paths.dart' as paths;
 import 'package:coriander_player/app_preference.dart';
 import 'package:coriander_player/component/home_playback_bar.dart';
 import 'package:coriander_player/library/audio_library.dart';
+import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/play_service/playback_service.dart';
 import 'package:coriander_player/src/bass/bass_player.dart';
 import 'package:coriander_player/src/rust/api/system_theme.dart';
@@ -10,11 +12,59 @@ import 'package:coriander_player/src/rust/frb_generated.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 void main() {
   setUpAll(() => RustLib.initMock(api: _ThemeApi()));
+  testWidgets('bar gaps open details while controls handle their own clicks',
+      (tester) async {
+    // Keep the singleton's completed future in this test's fake async zone.
+    PlayService.instance.desktopLyricService.desktopLyric = Future.value(null);
+    final player = _Playback()..load(1);
+    addTearDown(player.dispose);
+    final router = GoRouter(routes: [
+      GoRoute(
+          path: '/',
+          builder: (_, __) =>
+              Scaffold(bottomNavigationBar: HomePlaybackBar(playback: player))),
+      GoRoute(
+          path: paths.NOW_PLAYING_PAGE,
+          builder: (_, __) => const Scaffold(body: Text('detail route'))),
+    ]);
+    addTearDown(router.dispose);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final width in [1300.0, 800.0, 507.0 * .9]) {
+      tester.view.physicalSize = Size(width, 680);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      final bounds = tester.getRect(find.byType(HomePlaybackBar));
+      await tester.tapAt(bounds.topRight + const Offset(-2, 2));
+      await tester.pumpAndSettle();
+      expect(find.text('detail route'), findsNothing);
+      for (final point in [
+        bounds.centerLeft + const Offset(4, 0),
+        bounds.topRight + const Offset(-28, 4),
+        if (width > 1000) bounds.center + const Offset(300, 0),
+        tester.getCenter(find.text('歌曲 1')),
+      ]) {
+        await tester.tapAt(point);
+        await tester.pumpAndSettle();
+        expect(find.text('detail route'), findsOneWidget);
+        router.pop();
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byType(Slider).first);
+      await tester.pumpAndSettle();
+      expect(find.text('detail route'), findsNothing);
+      expect(player.seeks.last, closeTo(75, 1));
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('transport, queue, volume and seek operate on current playback',
       (tester) async {
+    PlayService.instance.desktopLyricService.desktopLyric = Future.value(null);
     final player = _Playback();
     final pref = AppPreference.instance.playbackPref;
     final volume = pref.volumeDsp;

@@ -1,99 +1,62 @@
-import 'package:coriander_player/component/artwork_thumbnail.dart';
 import 'package:coriander_player/component/listening_duration_chart.dart';
+import 'package:coriander_player/library/listening_report.dart';
+import 'package:coriander_player/library/playback_history_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('uses listened duration for vertical bars and shows covers',
+  final now = DateTime(2026, 8, 3);
+  final events = [
+    for (final day in [3, 4, 4])
+      PlaybackHistoryEvent(
+          path: 'a',
+          startedAt: DateTime(2026, 8, day),
+          listened: Duration(seconds: day == 3 ? 120 : 30),
+          qualified: true)
+  ];
+  testWidgets('trend scales to time or count and names the right peak',
       (tester) async {
-    var tapped = '';
-    final items = [
-      ListeningDurationChartItem(
-        label: 'Long song title',
-        listened: const Duration(minutes: 2),
-        playCount: 1,
-        artwork: Future.value(),
-        onTap: () => tapped = 'long',
-      ),
-      ListeningDurationChartItem(
-        label: 'Short',
-        listened: const Duration(minutes: 1),
-        playCount: 9,
-        artwork: Future.value(),
-        onTap: () => tapped = 'short',
-      ),
-    ];
-
-    await tester.pumpWidget(
-      MaterialApp(
+    final report =
+        buildListeningReport(events, ReportPeriod.currentWeek(now), {});
+    bool counts = false;
+    await tester.pumpWidget(MaterialApp(
         home: Scaffold(
-          body: SizedBox(
-            width: 320,
-            child: ListeningDurationChart(items: items),
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('0秒'), findsOneWidget);
-    expect(find.text('2分0秒'), findsOneWidget);
-    final longBar = tester.widget<SizedBox>(
-      find.byKey(const ValueKey('listening-chart-bar-Long song title')),
-    );
-    final shortBar = tester.widget<SizedBox>(
-      find.byKey(const ValueKey('listening-chart-bar-Short')),
-    );
-    expect(longBar.height, closeTo(168, 0.01));
-    expect(shortBar.height, closeTo(84, 0.01));
-    expect(find.byType(ArtworkThumbnail), findsNWidgets(2));
-    expect(
-      tester
-          .widget<Tooltip>(
-            find.ancestor(
-              of: find.text('Long song title'),
-              matching: find.byType(Tooltip),
-            ),
-          )
-          .message,
-      'Long song title',
-    );
-
-    await tester.tap(
-      find.byKey(const ValueKey('listening-chart-item-Short')),
-    );
-    expect(tapped, 'short');
+            body: StatefulBuilder(
+                builder: (_, setState) => ListeningTrendChart(
+                    range: ReportRange.week,
+                    buckets: report.trend,
+                    byPlays: counts,
+                    onChanged: (v) => setState(() => counts = v))))));
+    double height(int day) =>
+        tester.getSize(find.byKey(ValueKey('trend-bar-$day'))).height;
+    expect(height(0), 2 * height(1));
+    expect(find.textContaining('峰值  8月3日'), findsOneWidget);
+    await tester.tap(find.text('次数'));
+    await tester.pumpAndSettle();
+    expect(height(1), 2 * height(0));
+    expect(find.textContaining('峰值  8月4日'), findsOneWidget);
+    expect(find.byTooltip('8月4日   1分0秒 · 2 次'), findsOneWidget);
   });
-
-  testWidgets('ten fixed columns scroll horizontally in a narrow viewport',
+  testWidgets(
+      'month and rolling year fit narrow screens without horizontal scrolling',
       (tester) async {
-    final items = List.generate(
-      10,
-      (index) => ListeningDurationChartItem(
-        label: 'Song $index',
-        listened: Duration(seconds: index + 1),
-        playCount: 1,
-        artwork: Future.value(),
-        onTap: () {},
-      ),
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 240,
-            child: ListeningDurationChart(items: items),
-          ),
-        ),
-      ),
-    );
-
-    final scrollable = tester.state<ScrollableState>(
-      find.descendant(
-        of: find.byKey(const ValueKey('listening-chart-scroll')),
-        matching: find.byType(Scrollable),
-      ),
-    );
-    expect(scrollable.position.maxScrollExtent, greaterThan(0));
+    for (final range in [ReportRange.month, ReportRange.year]) {
+      final report = buildListeningReport(events, range.period(now), {});
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: SizedBox(
+                  width: 430,
+                  child: ListeningTrendChart(
+                      range: range,
+                      buckets: report.trend,
+                      byPlays: false,
+                      onChanged: (_) {})))));
+      expect(find.byKey(ValueKey('trend-bar-${report.trend.length - 1}')),
+          findsOneWidget);
+      expect(find.byType(Scrollable), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+    expect(find.text('25/8'), findsOneWidget);
+    expect(find.text('26/8'), findsOneWidget);
   });
 }

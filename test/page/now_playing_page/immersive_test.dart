@@ -20,6 +20,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(
             body: ImmersiveStage(
+                fullscreen: true,
                 enabled: true,
                 clock: false,
                 child: PlayerChrome(
@@ -46,6 +47,7 @@ void main() {
       (tester) async {
     Widget page(bool enabled) => MaterialApp(
         home: ImmersiveStage(
+            fullscreen: true,
             enabled: enabled,
             clock: true,
             child: const PlayerChrome(child: Text('controls'))));

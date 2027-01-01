@@ -62,7 +62,7 @@ class _NowPlayingPage_SmallState extends State<_NowPlayingPage_Small> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.only(top: 16),
       child: Column(
         children: [
           Expanded(

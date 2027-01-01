@@ -36,7 +36,11 @@ void main() {
           MaterialApp(home: Scaffold(body: PrivateFmPage(playback: playback))));
       await tester.pumpAndSettle();
       expect(find.text('私人 FM'), findsOneWidget);
-      expect(find.byTooltip('曾和最近听的歌一起播放'), findsOneWidget);
+      expect(find.byTooltip('曾和最近听的歌一起播放'), findsNothing);
+      expect(
+          find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.hint == '曾和最近听的歌一起播放'),
+          findsOneWidget);
       expect(find.text('探索度 50%'), findsOneWidget);
       await tester.tap(find.text('换一批'));
       await tester.pumpAndSettle();

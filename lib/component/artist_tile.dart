@@ -41,25 +41,22 @@ class ArtistTile extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
         ]);
-    return Tooltip(
-      message: artist.name,
-      child: InkWell(
-        onTap: () => context.push(app_paths.ARTIST_DETAIL_PAGE, extra: artist),
-        hoverColor: scheme.primary.withAlpha(16),
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: portrait
-                ? Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [art, const SizedBox(height: 12), labels])
-                : Row(children: [
-                    art,
-                    const SizedBox(width: 14),
-                    Expanded(child: labels),
-                    Icon(Symbols.chevron_right, color: scheme.outline, size: 18)
-                  ])),
-      ),
+    return InkWell(
+      onTap: () => context.push(app_paths.ARTIST_DETAIL_PAGE, extra: artist),
+      hoverColor: scheme.primary.withAlpha(16),
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: portrait
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [art, const SizedBox(height: 12), labels])
+              : Row(children: [
+                  art,
+                  const SizedBox(width: 14),
+                  Expanded(child: labels),
+                  Icon(Symbols.chevron_right, color: scheme.outline, size: 18)
+                ])),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:collection';
 
+import 'package:coriander_player/library/annual_report.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/library/audio_path_key.dart';
 import 'package:coriander_player/library/local_json_store.dart';
@@ -11,10 +12,13 @@ const _historyVersion = 1;
 const _longTrackThreshold = Duration(seconds: 30);
 
 class PlaybackHistoryService extends ChangeNotifier {
-  PlaybackHistoryService({required this.store, DateTime Function()? now})
+  PlaybackHistoryService(
+      {required this.store, this.archive, DateTime Function()? now})
       : _now = now ?? DateTime.now;
 
   final LocalJsonStore store;
+  final AnnualArchive? archive;
+  int? _historyYear;
   final DateTime Function() _now;
   final List<PlaybackHistoryEvent> _events = [];
   List<PlaybackHistoryEvent>? _recent20;
@@ -30,9 +34,11 @@ class PlaybackHistoryService extends ChangeNotifier {
   List<PlaybackHistoryEvent> get recent20 {
     final cached = _recent20;
     if (cached != null) return cached;
-    final recent = List<PlaybackHistoryEvent>.from(_events)
-      ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
-    return _recent20 = List.unmodifiable(recent.take(20));
+    final recent = RecentPlays();
+    for (final event in _events.reversed) {
+      recent.add(event);
+    }
+    return _recent20 = recent.items;
   }
 
   Future<void> load() async {
@@ -59,7 +65,12 @@ class PlaybackHistoryService extends ChangeNotifier {
       rethrow;
     }
 
-    final retained = _retainRecent(loaded);
+    final now = _now();
+    _historyYear = now.year;
+    archive?.capture(loaded, now);
+    final cutoff = _oneYearBefore(now);
+    final retained =
+        loaded.where((event) => !event.startedAt.isBefore(cutoff)).toList();
     _events
       ..clear()
       ..addAll(retained);
@@ -80,7 +91,7 @@ class PlaybackHistoryService extends ChangeNotifier {
     // A year of listens often repeats the same path. Resolve each spelling
     // once per reconciliation, without keeping a second permanent index.
     final resolved = <String, Audio?>{};
-    final cutoff = _oneYearBefore(_now());
+    final cutoff = _retentionCutoff();
     final retained = <PlaybackHistoryEvent>[];
     for (final event in _events) {
       if (event.startedAt.isBefore(cutoff)) continue;
@@ -165,7 +176,7 @@ class PlaybackHistoryService extends ChangeNotifier {
         qualified: true,
       ),
     );
-    final cutoff = _oneYearBefore(_now());
+    final cutoff = _retentionCutoff();
     _events.removeWhere((event) => event.startedAt.isBefore(cutoff));
     _recent20 = null;
     _revision++;
@@ -184,11 +195,13 @@ class PlaybackHistoryService extends ChangeNotifier {
         : _longTrackThreshold;
   }
 
-  List<PlaybackHistoryEvent> _retainRecent(
-    Iterable<PlaybackHistoryEvent> events,
-  ) {
-    final cutoff = _oneYearBefore(_now());
-    return events.where((event) => !event.startedAt.isBefore(cutoff)).toList();
+  DateTime _retentionCutoff() {
+    final now = _now();
+    if (_historyYear != now.year) {
+      _historyYear = now.year;
+      archive?.capture(List.of(_events, growable: false), now);
+    }
+    return _oneYearBefore(now);
   }
 
   bool _sameEvents(

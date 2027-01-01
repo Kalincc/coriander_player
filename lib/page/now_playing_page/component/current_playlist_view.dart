@@ -1,6 +1,5 @@
-import 'package:coriander_player/hotkeys_helper.dart';
+import 'package:coriander_player/component/save_playlist_dialog.dart';
 import 'package:coriander_player/library/audio_library.dart';
-import 'package:coriander_player/library/playlist.dart' as playlists;
 import 'package:coriander_player/play_service/play_service.dart';
 import 'package:coriander_player/play_service/playback_service.dart';
 import 'package:flutter/material.dart';
@@ -92,18 +91,8 @@ class _CurrentPlaylistViewState extends State<CurrentPlaylistView> {
 
   Future<void> _save() async {
     final snapshot = List<Audio>.of(_playback.playlist.value);
-    playlists.Playlist? created;
-    final name = await showDialog<String>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _QueuePlaylistDialog(
-            onSave: widget.saveAsPlaylist ??
-                (name, items) async {
-                  // A failed write keeps this one new playlist in memory for retry.
-                  created ??= playlists.createPlaylistFromAudios(name, items);
-                  await playlists.savePlaylists(rethrowOnError: true);
-                },
-            items: snapshot));
+    final name = await showSavePlaylistDialog(context, snapshot,
+        onSave: widget.saveAsPlaylist);
     if (!mounted || name == null) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text('队列已保存为歌单“$name”')));
@@ -232,87 +221,6 @@ class _CurrentPlaylistViewState extends State<CurrentPlaylistView> {
   void dispose() {
     _detach();
     _scroll.dispose();
-    super.dispose();
-  }
-}
-
-class _QueuePlaylistDialog extends StatefulWidget {
-  const _QueuePlaylistDialog({required this.items, required this.onSave});
-  final List<Audio> items;
-  final Future<void> Function(String, List<Audio>) onSave;
-  @override
-  State<_QueuePlaylistDialog> createState() => _QueuePlaylistDialogState();
-}
-
-class _QueuePlaylistDialogState extends State<_QueuePlaylistDialog> {
-  final _name = TextEditingController();
-  bool _saving = false;
-  String? _attemptedName;
-  String? _error;
-
-  Future<void> _save() async {
-    if (_saving) return;
-    final name = _attemptedName ?? _name.text.trim();
-    if (_attemptedName == null &&
-        (name.isEmpty ||
-            playlists.isReservedPlaylistName(name) ||
-            playlists.PLAYLISTS.any((item) => item.name == name))) {
-      setState(() => _error = '请填写未使用的歌单名称，不能使用“我喜欢”');
-      return;
-    }
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _saving = true;
-      _error = null;
-      _attemptedName = name;
-    });
-    try {
-      await widget.onSave(name, widget.items);
-      if (mounted) Navigator.pop(context, name);
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _error = '保存未完成，请重试。队列不受影响。\n$error';
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-        canPop: !_saving,
-        child: AlertDialog(
-          title: const Text('保存队列为歌单'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('保存当前队列的独立副本，重复文件只保留一首。'),
-            Focus(
-                onFocusChange: HotkeysHelper.onFocusChanges,
-                child: TextField(
-                    controller: _name,
-                    readOnly: _attemptedName != null,
-                    decoration:
-                        InputDecoration(labelText: '歌单名称', errorText: _error),
-                    onSubmitted: (_) => _save())),
-          ]),
-          actions: [
-            TextButton(
-                onPressed: _saving ? null : () => Navigator.pop(context),
-                child: const Text('取消')),
-            FilledButton(
-                onPressed: _saving ? null : _save,
-                child: Text(_saving
-                    ? '保存中…'
-                    : _attemptedName == null
-                        ? '保存'
-                        : '重试保存')),
-          ],
-        ),
-      );
-
-  @override
-  void dispose() {
-    _name.dispose();
     super.dispose();
   }
 }

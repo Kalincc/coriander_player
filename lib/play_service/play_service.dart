@@ -1,5 +1,6 @@
 import 'package:coriander_player/app_settings.dart';
 import 'package:coriander_player/application_shutdown.dart';
+import 'package:coriander_player/library/annual_report.dart';
 import 'package:coriander_player/library/audio_library.dart';
 import 'package:coriander_player/library/local_json_store.dart';
 import 'package:coriander_player/library/playlist.dart';
@@ -128,7 +129,11 @@ class PlayService {
 
   Future<PlaybackHistoryService> _createPlaybackHistoryService() async {
     final directory = await getAppDataDir();
-    return PlaybackHistoryService(store: LocalJsonStore(directory));
+    final store = LocalJsonStore(directory);
+    return PlaybackHistoryService(
+        store: store,
+        archive:
+            AnnualArchive(store, () => AudioLibrary.instance.audioCollection));
   }
 
   Future<void> close() async {

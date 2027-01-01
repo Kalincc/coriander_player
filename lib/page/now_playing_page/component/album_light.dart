@@ -36,7 +36,7 @@ class SceneMenu extends StatelessWidget {
                   pref.autoHide.value = v == true;
                   save();
                 },
-                child: const Text('全屏自动隐藏控件')),
+                child: const Text('3 秒无操作自动隐藏播放栏')),
             CheckboxMenuButton(
                 value: pref.showClock.value,
                 onChanged: pref.autoHide.value

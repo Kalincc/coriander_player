@@ -283,12 +283,8 @@ class TrackColumns extends StatelessWidget {
         fontWeight: FontWeight.w600,
         fontSize: 15,
         color: selected || focus ? colors.primary : colors.onSurface);
-    Widget label(String text, [TextStyle? style]) => Tooltip(
-        message: text,
-        child: Text(text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: style ?? muted));
+    Widget label(String text, [TextStyle? style]) => Text(text,
+        maxLines: 1, overflow: TextOverflow.ellipsis, style: style ?? muted);
     return LayoutBuilder(builder: (context, box) {
       final wide = box.maxWidth >= 680;
       if (song == null && !wide) return const SizedBox.shrink();

@@ -7,7 +7,7 @@ class _NowPlayingPage_Large extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 10, 32, 22),
+      padding: const EdgeInsets.fromLTRB(32, 10, 32, 0),
       child: Column(
         children: [
           Expanded(

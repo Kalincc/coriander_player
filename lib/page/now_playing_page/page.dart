@@ -120,7 +120,8 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
               data: local,
               child: ImmersiveStage(
                   key: _stage,
-                  enabled: _full.value && pref.autoHide.value,
+                  enabled: pref.autoHide.value,
+                  fullscreen: _full.value,
                   clock: pref.showClock.value,
                   child: Stack(fit: StackFit.expand, children: [
                     if (mode == PlaybackBackdrop.automatic)

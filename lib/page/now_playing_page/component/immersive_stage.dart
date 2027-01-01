@@ -1,13 +1,15 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
 class ImmersiveStage extends StatefulWidget {
   const ImmersiveStage(
       {super.key,
       required this.enabled,
+      required this.fullscreen,
       required this.clock,
       required this.child});
-  final bool enabled, clock;
+  final bool enabled, fullscreen, clock;
   final Widget child;
   static bool hidden(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_Visibility>()?.hidden ??
@@ -33,7 +35,7 @@ class ImmersiveStageState extends State<ImmersiveStage> {
     } else {
       _menus.remove(anchor);
     }
-    _activity();
+    if (!_hidden || widget.fullscreen) _activity();
   }
 
   Timer? _timer;
@@ -54,7 +56,10 @@ class ImmersiveStageState extends State<ImmersiveStage> {
   @override
   void didUpdateWidget(ImmersiveStage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.enabled != oldWidget.enabled) _reset();
+    if (widget.enabled != oldWidget.enabled ||
+        widget.fullscreen != oldWidget.fullscreen) {
+      _reset();
+    }
   }
 
   void _reset() {
@@ -79,9 +84,20 @@ class ImmersiveStageState extends State<ImmersiveStage> {
     });
   }
 
+  void _pageActivity(PointerEvent event) {
+    // In a window, reading lyrics or browsing the queue shouldn't bring
+    // back the transport. Touch and keyboard users have no hover target.
+    if (_hidden &&
+        !widget.fullscreen &&
+        event.kind == PointerDeviceKind.mouse) {
+      return;
+    }
+    _activity();
+  }
+
   void _release(PointerEvent e) {
     if (_pressed > 0) _pressed--;
-    _activity();
+    _pageActivity(e);
   }
 
   @override
@@ -92,20 +108,23 @@ class ImmersiveStageState extends State<ImmersiveStage> {
 
   @override
   Widget build(BuildContext context) => _Visibility(
-      hidden: _hidden,
+      hidden: _hidden && widget.fullscreen,
+      controlsHidden: _hidden,
       child: MouseRegion(
-          cursor: _hidden ? SystemMouseCursors.none : MouseCursor.defer,
-          onHover: (_) => _activity(),
+          cursor: _hidden && widget.fullscreen
+              ? SystemMouseCursors.none
+              : MouseCursor.defer,
+          onHover: _pageActivity,
           child: Listener(
               behavior: HitTestBehavior.translucent,
-              onPointerDown: (_) {
+              onPointerDown: (event) {
                 _pressed++;
-                _activity();
+                _pageActivity(event);
               },
-              onPointerMove: (_) => _activity(),
+              onPointerMove: _pageActivity,
               onPointerUp: _release,
               onPointerCancel: _release,
-              onPointerSignal: (_) => _activity(),
+              onPointerSignal: _pageActivity,
               child: Focus(
                   canRequestFocus: false,
                   onKeyEvent: (_, __) {
@@ -114,7 +133,7 @@ class ImmersiveStageState extends State<ImmersiveStage> {
                   },
                   child: Stack(fit: StackFit.expand, children: [
                     widget.child,
-                    if (_hidden && widget.clock)
+                    if (_hidden && widget.fullscreen && widget.clock)
                       const Positioned(
                           top: 26,
                           right: 36,
@@ -123,19 +142,27 @@ class ImmersiveStageState extends State<ImmersiveStage> {
 }
 
 class _Visibility extends InheritedWidget {
-  const _Visibility({required this.hidden, required super.child});
-  final bool hidden;
+  const _Visibility(
+      {required this.hidden,
+      required this.controlsHidden,
+      required super.child});
+  final bool hidden, controlsHidden;
   @override
-  bool updateShouldNotify(_Visibility old) => hidden != old.hidden;
+  bool updateShouldNotify(_Visibility old) =>
+      hidden != old.hidden || controlsHidden != old.controlsHidden;
 }
 
 class PlayerChrome extends StatelessWidget {
-  const PlayerChrome({super.key, required this.child});
+  const PlayerChrome({super.key, required this.child, this.controls = false});
   final Widget child;
+  final bool controls;
   @override
   Widget build(BuildContext context) {
-    final hidden = ImmersiveStage.hidden(context);
-    return IgnorePointer(
+    final visibility =
+        context.dependOnInheritedWidgetOfExactType<_Visibility>();
+    final hidden =
+        (controls ? visibility?.controlsHidden : visibility?.hidden) ?? false;
+    final chrome = IgnorePointer(
         ignoring: hidden,
         child: ExcludeFocus(
             excluding: hidden,
@@ -145,6 +172,14 @@ class PlayerChrome extends StatelessWidget {
                     ? Duration.zero
                     : const Duration(milliseconds: 260),
                 child: child)));
+    if (!controls) return chrome;
+    // Keep the reveal target in place even while its buttons ignore taps.
+    void reveal(PointerEvent event) =>
+        context.findAncestorStateOfType<ImmersiveStageState>()?._activity();
+    return MouseRegion(
+        onEnter: hidden ? reveal : null,
+        onHover: hidden ? reveal : null,
+        child: chrome);
   }
 }
 

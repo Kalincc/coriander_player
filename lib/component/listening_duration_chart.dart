@@ -1,188 +1,118 @@
-import 'package:coriander_player/component/artwork_thumbnail.dart';
+import 'package:coriander_player/library/listening_report.dart';
 import 'package:flutter/material.dart';
 
-const double _barAreaHeight = 168;
-const double _artworkSize = 40;
-const double _columnWidth = 88;
+/// A single fixed-height series. Zero days stay on the baseline.
+class ListeningTrendChart extends StatelessWidget {
+  const ListeningTrendChart(
+      {super.key,
+      required this.range,
+      required this.buckets,
+      required this.byPlays,
+      required this.onChanged});
+  final ReportRange range;
+  final List<ListeningBucket> buckets;
+  final bool byPlays;
+  final ValueChanged<bool> onChanged;
 
-class ListeningDurationChartItem {
-  const ListeningDurationChartItem({
-    required this.label,
-    required this.listened,
-    required this.playCount,
-    required this.artwork,
-    required this.onTap,
-  });
+  String _label(ListeningBucket b) => switch (range) {
+        ReportRange.week => '周${'一二三四五六日'[b.date.weekday - 1]}',
+        ReportRange.month => '${b.date.day}',
+        ReportRange.year => b == buckets.first || b == buckets.last
+            ? '${b.date.year % 100}/${b.date.month}'
+            : '${b.date.month}月',
+      };
 
-  final String label;
-  final Duration listened;
-  final int playCount;
-  final Future<ImageProvider?>? artwork;
-  final VoidCallback? onTap;
-}
-
-class ListeningDurationChart extends StatelessWidget {
-  const ListeningDurationChart({
-    super.key,
-    required this.items,
-    this.keyPrefix = '',
-  });
-
-  final List<ListeningDurationChartItem> items;
-  final String keyPrefix;
+  String _date(ListeningBucket b) => range == ReportRange.year
+      ? '${b.date.year}年${b.date.month}月'
+      : '${b.date.month}月${b.date.day}日';
 
   @override
   Widget build(BuildContext context) {
-    if (items.isEmpty) return const Text('暂无数据');
-
-    final maxListened = items.fold<int>(
-      0,
-      (maximum, item) => item.listened.inMilliseconds > maximum
-          ? item.listened.inMilliseconds
-          : maximum,
-    );
-    return SizedBox(
-      height: 276,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _DurationAxis(maxListened: Duration(milliseconds: maxListened)),
-          Expanded(
-            child: SingleChildScrollView(
-              key: const ValueKey('listening-chart-scroll'),
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final item in items)
-                    _DurationColumn(
-                      item: item,
-                      heightFactor: maxListened == 0
-                          ? 0
-                          : item.listened.inMilliseconds / maxListened,
-                      keyPrefix: keyPrefix,
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DurationAxis extends StatelessWidget {
-  const _DurationAxis({required this.maxListened});
-
-  final Duration maxListened;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 52,
-      child: Padding(
-        padding: const EdgeInsets.only(top: _artworkSize + 4),
-        child: SizedBox(
-          height: _barAreaHeight,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              for (var index = 0; index < 4; index++)
-                Positioned(
-                  left: 0,
-                  right: 4,
-                  top: index * (_barAreaHeight / 3) - (index == 3 ? 14 : 0),
-                  child: Text(
-                    formatListeningDuration(
-                      Duration(
-                        milliseconds:
-                            maxListened.inMilliseconds * (3 - index) ~/ 3,
-                      ),
-                    ),
-                    textAlign: TextAlign.right,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DurationColumn extends StatelessWidget {
-  const _DurationColumn({
-    required this.item,
-    required this.heightFactor,
-    required this.keyPrefix,
-  });
-
-  final ListeningDurationChartItem item;
-  final double heightFactor;
-  final String keyPrefix;
-
-  String get _keyLabel =>
-      keyPrefix.isEmpty ? item.label : '$keyPrefix-${item.label}';
-
-  @override
-  Widget build(BuildContext context) {
-    final barHeight = _barAreaHeight * heightFactor.clamp(0.0, 1.0);
-    return SizedBox(
-      width: _columnWidth,
-      child: InkWell(
-        key: ValueKey('listening-chart-item-$_keyLabel'),
-        onTap: item.onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Semantics(
-          button: item.onTap != null,
-          label:
-              '${item.label}，${formatListeningDuration(item.listened)}，${item.playCount} 次',
-          child: Column(
-            children: [
-              SizedBox(
-                height: _artworkSize + 4 + _barAreaHeight,
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ArtworkThumbnail(image: item.artwork, size: _artworkSize),
+    if (buckets.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    int value(ListeningBucket b) =>
+        byPlays ? b.plays : b.listened.inMilliseconds;
+    String amount(ListeningBucket b) =>
+        byPlays ? '${b.plays} 次' : formatListeningDuration(b.listened);
+    final peak = buckets.reduce((a, b) => value(a) >= value(b) ? a : b);
+    final max = value(peak);
+    return Column(children: [
+      Row(children: [
+        Text('听歌轨迹', style: theme.textTheme.titleLarge),
+        const SizedBox(width: 14),
+        Expanded(
+            child: Text('峰值  ${_date(peak)}  ·  ${amount(peak)}',
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style:
+                    TextStyle(color: colors.onSurfaceVariant, fontSize: 13))),
+        for (final count in [false, true])
+          Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: ChoiceChip(
+                  label: Text(count ? '次数' : '时长'),
+                  showCheckmark: false,
+                  selected: byPlays == count,
+                  onSelected: (_) => onChanged(count))),
+      ]),
+      const SizedBox(height: 6),
+      LayoutBuilder(builder: (_, box) {
+        final slot = box.maxWidth / buckets.length;
+        final stride = (MediaQuery.textScalerOf(context).scale(32) / slot)
+            .ceil()
+            .clamp(1, 5);
+        final showValues = slot >= MediaQuery.textScalerOf(context).scale(78);
+        return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          for (final (i, b) in buckets.indexed)
+            Expanded(
+                child: Tooltip(
+                    message:
+                        '${_date(b)}   ${formatListeningDuration(b.listened)} · ${b.plays} 次',
+                    child: Column(children: [
+                      if (showValues)
+                        Text(b.plays == 0 ? '' : amount(b),
+                            maxLines: 1,
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: b == peak
+                                    ? colors.primary
+                                    : colors.onSurfaceVariant)),
                       const SizedBox(height: 4),
                       SizedBox(
-                        key: ValueKey('listening-chart-bar-$_keyLabel'),
-                        width: 32,
-                        height: barHeight,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.primary,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(5),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Tooltip(
-                message: item.label,
-                child: Text(
-                  item.label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              Text('${item.playCount} 次'),
-            ],
-          ),
-        ),
-      ),
-    );
+                          height: 66,
+                          child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Container(
+                                  key: ValueKey('trend-bar-$i'),
+                                  width: (slot * .55).clamp(3.0, 44.0),
+                                  height: value(b) == 0 || max == 0
+                                      ? 2
+                                      : (66 * value(b) / max).clamp(3.0, 66.0),
+                                  decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(6),
+                                      color:
+                                          colors.primary.withAlpha(value(b) == 0
+                                              ? 36
+                                              : b == peak
+                                                  ? 255
+                                                  : 128))))),
+                      const SizedBox(height: 5),
+                      FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(i % stride == 0 ? _label(b) : '',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.clip,
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: b == peak
+                                      ? colors.primary
+                                      : colors.onSurfaceVariant))),
+                    ]))),
+        ]);
+      })
+    ]);
   }
 }
 

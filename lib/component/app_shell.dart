@@ -100,33 +100,42 @@ class _AppShellState extends State<AppShell> {
               )),
               Expanded(child: widget.navigation),
             ]);
-            return Scaffold(
-              backgroundColor: scheme.surface,
-              drawer:
-                  small ? Drawer(width: SideNav.fullWidth, child: nav) : null,
-              bottomNavigationBar: widget.nowPlaying ?? const HomePlaybackBar(),
-              body: Stack(fit: StackFit.expand, children: [
-                ValueListenableBuilder(
-                  valueListenable: AppPreference.instance.navigationPinned,
-                  child: content,
-                  builder: (_, pinned, child) => Padding(
-                    padding: EdgeInsets.only(
-                        left: small
-                            ? 0
-                            : pinned
-                                ? SideNav.fullWidth
-                                : SideNav.railWidth),
-                    child: child,
+            return Stack(fit: StackFit.expand, children: [
+              ValueListenableBuilder(
+                valueListenable: AppPreference.instance.navigationPinned,
+                child: Scaffold(
+                  backgroundColor: scheme.surface,
+                  drawer: small
+                      ? Drawer(width: SideNav.fullWidth, child: nav)
+                      : null,
+                  body: content,
+                  bottomNavigationBar: Padding(
+                    padding: MediaQuery.sizeOf(context).height < 632
+                        ? const EdgeInsets.only(top: 4, bottom: 6)
+                        : const EdgeInsets.only(top: 8, bottom: 12),
+                    child: FractionallySizedBox(
+                      widthFactor: .9,
+                      child: widget.nowPlaying ?? const HomePlaybackBar(),
+                    ),
                   ),
                 ),
-                if (!small)
-                  Positioned(
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      child: RepaintBoundary(child: nav)),
-              ]),
-            );
+                builder: (_, pinned, child) => Padding(
+                  padding: EdgeInsets.only(
+                      left: small
+                          ? 0
+                          : pinned
+                              ? SideNav.fullWidth
+                              : SideNav.railWidth),
+                  child: child,
+                ),
+              ),
+              if (!small)
+                Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: RepaintBoundary(child: nav)),
+            ]);
           }),
         ),
       ),

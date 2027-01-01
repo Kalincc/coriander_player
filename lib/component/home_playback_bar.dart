@@ -38,160 +38,184 @@ class HomePlaybackBar extends StatelessWidget {
     final shuffle = PlaybackShuffleButton(player: player);
     final repeat = PlaybackModeButton(player: player);
     const lyrics = DesktopLyricSwitch(compact: true);
+    const corners = BorderRadius.all(Radius.circular(24));
     return Material(
       borderOnForeground: false,
-      color: scheme.surfaceContainerLowest,
-      shape:
-          Border(top: BorderSide(color: scheme.outlineVariant.withAlpha(128))),
-      child: IconButtonTheme(
-        data: IconButtonThemeData(
-            style: IconButton.styleFrom(
-                animationDuration: InteractionMotion.button,
-                iconSize: 20,
-                visualDensity: VisualDensity.compact,
-                foregroundColor: scheme.onSurface)),
-        child: SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 4,
-            activeTrackColor: scheme.primary,
-            inactiveTrackColor: scheme.outlineVariant,
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4.5),
-            trackShape: const RoundedRectSliderTrackShape(),
-          ),
-          child: LayoutBuilder(builder: (context, box) {
-            final width = box.maxWidth;
-            final narrow = width < 780;
-            final wide = width >= 980;
-            final info = ListenableBuilder(
-                listenable: player,
-                builder: (context, _) {
-                  final audio = player.nowPlaying;
-                  final size = narrow ? 42.0 : 54.0;
-                  return Row(children: [
-                    Flexible(
-                        child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: details,
-                      child: TrackReveal.fade(
-                          track: audio?.path,
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            ArtworkThumbnail(image: audio?.cover, size: size),
-                            SizedBox(width: narrow ? 8 : 14),
-                            Flexible(
-                                child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                  Text(audio?.title ?? 'Coriander Player',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: narrow ? 14 : 16)),
-                                  Text(audio?.displayArtist ?? '尚未播放',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                          color: scheme.onSurfaceVariant,
-                                          fontSize: 13)),
-                                ])),
-                          ])),
-                    )),
-                    if (!narrow) const SizedBox(width: 10),
-                    NowPlayingFavoriteButton(audio: audio),
-                  ]);
-                });
-            final seek = _Timeline(player: player);
-            return SizedBox(
-                height: narrow ? 88 : 100,
-                child: Padding(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: width >= 1200
-                            ? 40
-                            : narrow
-                                ? 10
-                                : 18),
-                    child: narrow
-                        ? Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                                Row(children: [
-                                  Expanded(child: info),
-                                  controls,
-                                  queue,
-                                  MenuAnchor(
-                                    menuChildren: [
-                                      MenuEntrance(
-                                          child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                            SizedBox(
-                                                width: 190,
-                                                child: _Volume(player: player)),
-                                            Row(
+      color: Color.alphaBlend(
+          scheme.primary
+              .withAlpha(scheme.brightness == Brightness.dark ? 22 : 14),
+          scheme.surface),
+      shape: RoundedRectangleBorder(
+          borderRadius: corners,
+          side: BorderSide(color: scheme.primary.withAlpha(32))),
+      child: Stack(children: [
+        // Only gaps fall through to this target. Sliders and buttons, even
+        // disabled ones, keep their own hit testing and gesture handling.
+        // Clip only the background target so the seek preview can float above.
+        Positioned.fill(
+            child: ClipRRect(
+                borderRadius: corners,
+                child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTap: details)))),
+        IconButtonTheme(
+          data: IconButtonThemeData(
+              style: IconButton.styleFrom(
+                  animationDuration: InteractionMotion.button,
+                  iconSize: 20,
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: scheme.onSurface)),
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4,
+              activeTrackColor: scheme.primary,
+              inactiveTrackColor: scheme.outlineVariant,
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4.5),
+              trackShape: const RoundedRectSliderTrackShape(),
+            ),
+            child: LayoutBuilder(builder: (context, box) {
+              final width = box.maxWidth;
+              final narrow = width < 780;
+              final wide = width >= 980;
+              final info = ListenableBuilder(
+                  listenable: player,
+                  builder: (context, _) {
+                    final audio = player.nowPlaying;
+                    final size = narrow ? 42.0 : 54.0;
+                    return Row(children: [
+                      Flexible(
+                          child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: details,
+                        child: TrackReveal.fade(
+                            track: audio?.path,
+                            child:
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                              ArtworkThumbnail(image: audio?.cover, size: size),
+                              SizedBox(width: narrow ? 8 : 14),
+                              Flexible(
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                    Text(audio?.title ?? 'Coriander Player',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: narrow ? 14 : 16)),
+                                    Text(audio?.displayArtist ?? '尚未播放',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            color: scheme.onSurfaceVariant,
+                                            fontSize: 13)),
+                                  ])),
+                            ])),
+                      )),
+                      if (!narrow) const SizedBox(width: 10),
+                      NowPlayingFavoriteButton(audio: audio),
+                    ]);
+                  });
+              final seek = _Timeline(player: player);
+              return SizedBox(
+                  height: narrow ? 88 : 92,
+                  child: Padding(
+                      padding: EdgeInsets.symmetric(
+                          horizontal: width >= 1200
+                              ? 24
+                              : narrow
+                                  ? 10
+                                  : 18),
+                      child: narrow
+                          ? Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                  Row(children: [
+                                    Expanded(child: info),
+                                    controls,
+                                    queue,
+                                    MenuAnchor(
+                                      menuChildren: [
+                                        MenuEntrance(
+                                            child: Column(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
-                                                  shuffle,
-                                                  repeat,
-                                                  lyrics,
-                                                  IconButton(
-                                                      tooltip: '播放详情',
-                                                      onPressed: details,
-                                                      icon: const Icon(
-                                                          Symbols.open_in_full))
-                                                ]),
-                                          ])),
-                                    ],
-                                    builder: (_, controller, __) => IconButton(
-                                        tooltip: '更多播放控制',
-                                        onPressed: () => controller.isOpen
-                                            ? controller.close()
-                                            : controller.open(),
-                                        icon: const Icon(Symbols.more_horiz)),
-                                  ),
-                                ]),
-                                seek,
-                              ])
-                        : Row(children: [
-                            Expanded(child: info),
-                            SizedBox(
-                                width: math.min(490.0, width * .37),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          shuffle,
-                                          controls,
-                                          repeat,
-                                        ]),
-                                    seek,
-                                  ],
-                                )),
-                            Expanded(
-                                child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
+                                              SizedBox(
+                                                  width: 190,
+                                                  child:
+                                                      _Volume(player: player)),
+                                              Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    shuffle,
+                                                    repeat,
+                                                    lyrics,
+                                                    IconButton(
+                                                        tooltip: '播放详情',
+                                                        onPressed: details,
+                                                        icon: const Icon(Symbols
+                                                            .open_in_full))
+                                                  ]),
+                                            ])),
+                                      ],
+                                      builder: (_, controller, __) =>
+                                          IconButton(
+                                              tooltip: '更多播放控制',
+                                              onPressed: () => controller.isOpen
+                                                  ? controller.close()
+                                                  : controller.open(),
+                                              icon: const Icon(
+                                                  Symbols.more_horiz)),
+                                    ),
+                                  ]),
+                                  seek,
+                                ])
+                          : Row(children: [
+                              Expanded(child: info),
+                              SizedBox(
+                                  width: math.min(490.0, width * .37),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                  _Volume(player: player, popup: !wide),
-                                  SizedBox(
-                                      height: 18,
-                                      child: VerticalDivider(
-                                          width: wide ? 30 : 14)),
-                                  lyrics,
-                                  queue,
-                                  IconButton(
-                                      tooltip: '播放详情',
-                                      onPressed: details,
-                                      icon: const Icon(Symbols.open_in_full)),
-                                ])),
-                          ])));
-          }),
+                                      Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            shuffle,
+                                            controls,
+                                            repeat,
+                                          ]),
+                                      seek,
+                                    ],
+                                  )),
+                              Expanded(
+                                  child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                    _Volume(player: player, popup: !wide),
+                                    SizedBox(
+                                        height: 18,
+                                        child: VerticalDivider(
+                                            width: wide ? 30 : 14)),
+                                    lyrics,
+                                    queue,
+                                    IconButton(
+                                        tooltip: '播放详情',
+                                        onPressed: details,
+                                        icon: const Icon(Symbols.open_in_full)),
+                                  ])),
+                            ])));
+            }),
+          ),
         ),
-      ),
+      ]),
     );
   }
 }

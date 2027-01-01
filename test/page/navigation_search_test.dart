@@ -67,7 +67,9 @@ void main() {
           builder: (_, __, navigation) => AppShell(
             navigation: navigation,
             nowPlaying: const SizedBox(
-                height: 100, child: Center(child: Text('player'))),
+                key: ValueKey('bar'),
+                height: 100,
+                child: Center(child: Text('player'))),
           ),
           branches: [
             for (final item in destinations)
@@ -89,12 +91,21 @@ void main() {
     double x(String text) => tester.getCenter(find.text(text)).dx;
     final menu = find.byType(SideNav);
     double rail() => tester.getSize(menu).width;
+    void checkBar(double availableWidth, double left) {
+      final rect = tester.getRect(find.byKey(const ValueKey('bar')));
+      expect(rect.width, closeTo(availableWidth * .9, .01));
+      expect(rect.left, closeTo(left + availableWidth * .05, .01));
+      expect(rect.right, closeTo(left + availableWidth * .95, .01));
+    }
+
     Finder icon(int index) => find.descendant(
         of: menu, matching: find.byIcon(destinations[index].icon));
     const wait = Duration(milliseconds: 400);
     expect(rail(), SideNav.railWidth);
     expect(x(paths.AUDIOS_PAGE), 642);
-    expect(x('player'), 600);
+    expect(x('player'), 642);
+    checkBar(1200 - SideNav.railWidth, SideNav.railWidth);
+    expect(tester.getBottomLeft(menu).dy, 680);
     final field = tester.getRect(find.byType(TextField));
     final bar = tester.element(find.text('player'));
     expect(find.text('音乐'), findsNothing);
@@ -115,13 +126,13 @@ void main() {
     expect(rail(), SideNav.fullWidth);
     expect(x(paths.AUDIOS_PAGE), 642);
     expect(tester.getRect(find.byType(TextField)), field);
-    expect(x('player'), 600);
+    expect(x('player'), 642);
     expect(find.text('音乐'), findsOneWidget);
     expect(find.text('搜索'), findsNothing);
     final gear = icon(settingsBranch);
     final position = tester.getCenter(gear);
     expect(position.dx, lessThan(60));
-    expect(position.dy, inInclusiveRange(520, 580));
+    expect(position.dy, inInclusiveRange(620, 680));
     await mouse.moveTo(tester.getCenter(find.text('设置')));
     await tester.pump(wait);
     await tester.tap(gear);
@@ -154,16 +165,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(rail(), SideNav.fullWidth);
     expect(x(paths.AUDIOS_PAGE), 709);
+    checkBar(1200 - SideNav.fullWidth, SideNav.fullWidth);
     tester.view.physicalSize = const Size(800, 600);
     await tester.pumpAndSettle();
     expect(x(paths.AUDIOS_PAGE), 509);
-    expect(x('player'), 400);
+    expect(x('player'), 509);
     pinned.value = false;
     await tester.pumpAndSettle();
     expect(rail(), SideNav.railWidth);
     tester.view.physicalSize = const Size(507, 600);
     await tester.pumpAndSettle();
     expect(x('player'), 253.5);
+    checkBar(507, 0);
     expect(find.byTooltip('打开导航栏'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

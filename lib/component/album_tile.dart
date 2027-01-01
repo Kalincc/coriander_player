@@ -62,60 +62,57 @@ class AlbumTile extends StatelessWidget {
       size: 48,
       color: scheme.outlineVariant,
     );
-    return Tooltip(
-      message: '${album.name} · ${album.albumArtist}',
-      child: InkWell(
-        onTap: () => context.push(app_paths.ALBUM_DETAIL_PAGE, extra: album),
-        hoverColor: scheme.primary.withAlpha(16),
-        borderRadius: BorderRadius.circular(8.0),
-        child: coverWall
-            ? LayoutBuilder(builder: (context, constraints) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    cover(ArtworkThumbnail(
-                      image: album.works.firstOrNull?.mediumCover,
-                      size: constraints.maxWidth,
-                    )),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+    return InkWell(
+      onTap: () => context.push(app_paths.ALBUM_DETAIL_PAGE, extra: album),
+      hoverColor: scheme.primary.withAlpha(16),
+      borderRadius: BorderRadius.circular(8.0),
+      child: coverWall
+          ? LayoutBuilder(builder: (context, constraints) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  cover(ArtworkThumbnail(
+                    image: album.works.firstOrNull?.mediumCover,
+                    size: constraints.maxWidth,
+                  )),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+                    child: labels,
+                  ),
+                ],
+              );
+            })
+          : Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: Row(
+                children: [
+                  cover(FutureBuilder(
+                    future: album.works.firstOrNull?.cover,
+                    builder: (context, snapshot) {
+                      if (snapshot.data == null) {
+                        return placeholder;
+                      }
+                      return ClipRRect(
+                        borderRadius: BorderRadius.circular(8.0),
+                        child: Image(
+                          image: snapshot.data!,
+                          fit: BoxFit.cover,
+                          width: 48.0,
+                          height: 48.0,
+                          errorBuilder: (_, __, ___) => placeholder,
+                        ),
+                      );
+                    },
+                  )),
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 14.0),
                       child: labels,
                     ),
-                  ],
-                );
-              })
-            : Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: Row(
-                  children: [
-                    cover(FutureBuilder(
-                      future: album.works.firstOrNull?.cover,
-                      builder: (context, snapshot) {
-                        if (snapshot.data == null) {
-                          return placeholder;
-                        }
-                        return ClipRRect(
-                          borderRadius: BorderRadius.circular(8.0),
-                          child: Image(
-                            image: snapshot.data!,
-                            fit: BoxFit.cover,
-                            width: 48.0,
-                            height: 48.0,
-                            errorBuilder: (_, __, ___) => placeholder,
-                          ),
-                        );
-                      },
-                    )),
-                    Flexible(
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 14.0),
-                        child: labels,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-      ),
+            ),
     );
   }
 }

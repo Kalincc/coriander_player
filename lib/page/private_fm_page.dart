@@ -442,23 +442,20 @@ class _PrivateFmPageState extends State<PrivateFmPage> {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Tooltip(
-                        message: audio.title,
-                        child: Text(audio.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontFamily: 'STZhongsong',
-                              fontFamilyFallback: const [
-                                'SimSun',
-                                'Microsoft YaHei'
-                              ],
-                              fontSize:
-                                  compact ? 29 : (side * .205).clamp(38, 60),
-                              height: 1.25,
-                              color: scheme.onSurface,
-                              letterSpacing: 1,
-                            ))),
+                    Text(audio.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'STZhongsong',
+                          fontFamilyFallback: const [
+                            'SimSun',
+                            'Microsoft YaHei'
+                          ],
+                          fontSize: compact ? 29 : (side * .205).clamp(38, 60),
+                          height: 1.25,
+                          color: scheme.onSurface,
+                          letterSpacing: 1,
+                        )),
                     const SizedBox(height: 4),
                     Text(
                         [audio.displayArtist, audio.album]
@@ -528,24 +525,21 @@ class _PrivateFmPageState extends State<PrivateFmPage> {
         ],
       )),
       const SizedBox(width: 10),
-      Tooltip(
-        message: active ? '重播当前歌曲' : '播放 FM · ${audio.title}',
-        child: InkWell(
-          onTap: _busy ? null : () => _play(start),
-          child: Padding(
-            padding: EdgeInsets.only(right: compact ? 0 : side * .06),
-            child: HoverPlayCover(
-                framed: false,
-                tooltip: active ? '重播当前歌曲' : '播放 FM',
-                onPlay: _busy ? null : () => _play(start),
-                child: SizedBox(
-                  width: side * 1.46,
-                  height: side,
-                  child: FadeTransition(
-                      opacity: opacity,
-                      child: motion ?? _RecordSleeve(audio: audio, side: side)),
-                )),
-          ),
+      InkWell(
+        onTap: _busy ? null : () => _play(start),
+        child: Padding(
+          padding: EdgeInsets.only(right: compact ? 0 : side * .06),
+          child: HoverPlayCover(
+              framed: false,
+              tooltip: active ? '重播当前歌曲' : '播放 FM',
+              onPlay: _busy ? null : () => _play(start),
+              child: SizedBox(
+                width: side * 1.46,
+                height: side,
+                child: FadeTransition(
+                    opacity: opacity,
+                    child: motion ?? _RecordSleeve(audio: audio, side: side)),
+              )),
         ),
       ),
     ]);
@@ -827,8 +821,8 @@ class _CoverShelfState extends State<_CoverShelf> {
                 color: Theme.of(context).colorScheme.onSurfaceVariant)),
       ],
     );
-    return Tooltip(
-      message: pick.reason,
+    return Semantics(
+      hint: pick.reason,
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: play,
